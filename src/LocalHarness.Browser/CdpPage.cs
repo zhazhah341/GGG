@@ -22,6 +22,12 @@ namespace LocalHarness.Browser
             _client = client;
         }
 
+        public async Task<string> ReadCurrentUrlAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return await EvaluateAsync("location.href", token).ConfigureAwait(false);
+        }
+
         public async Task<string> ReadPageSummaryAsync(
             CancellationToken token)
         {
