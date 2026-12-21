@@ -20,7 +20,7 @@ jobs:
       - name: Build solution
         shell: pwsh
         run: |
-          msbuild LocalHarness.sln /t:Rebuild /m /verbosity:minimal /p:Configuration=Release /p:Platform="Any CPU"
+          msbuild LocalHarness.sln /restore /t:Rebuild /m /verbosity:minimal /p:Configuration=Release /p:Platform="Any CPU"
           if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
       - name: Upload Release artifacts
         uses: actions/upload-artifact@v4
