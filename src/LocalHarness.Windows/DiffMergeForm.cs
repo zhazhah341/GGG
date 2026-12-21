@@ -6,58 +6,134 @@ namespace LocalHarness.Windows
 {
     public sealed class DiffMergeForm : Form
     {
-        private readonly TextBox _merged;
+        private readonly RichTextBox _merged;
         public string MergedContent { get { return _merged.Text; } }
 
         public DiffMergeForm(string path, string localContent, string generatedContent)
         {
+            localContent = NormalizeLineEndings(localContent);
+            generatedContent = NormalizeLineEndings(generatedContent);
+
             Text = "Diff / 合并 - " + path;
-            Width = 1200; Height = 820; MinimumSize = new Size(800, 600);
+            Width = 1280;
+            Height = 860;
+            MinimumSize = new Size(900, 650);
             StartPosition = FormStartPosition.CenterParent;
 
-            Label hint = new Label();
-            hint.Text = "左侧本地版本，右侧网页版本，下方编辑合并结果；确认后保存并备份原文件。";
-            hint.Dock = DockStyle.Top; hint.Height = 34;
-            Controls.Add(hint);
+            TableLayoutPanel layout = new TableLayoutPanel();
+            layout.Dock = DockStyle.Fill;
+            layout.ColumnCount = 1;
+            layout.RowCount = 5;
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
 
-            TableLayoutPanel grid = new TableLayoutPanel();
-            grid.Dock = DockStyle.Top; grid.Height = 260; grid.ColumnCount = 2; grid.RowCount = 2;
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            Label left = new Label(); left.Text = "本地文件";
-            Label right = new Label(); right.Text = "网页回复";
-            grid.Controls.Add(left, 0, 0); grid.Controls.Add(right, 1, 0);
-            grid.Controls.Add(CreateView(localContent, true), 0, 1);
-            grid.Controls.Add(CreateView(generatedContent, true), 1, 1);
-            Controls.Add(grid);
+            Label hint = new Label();
+            hint.Text = "上方左右对照本地版本和网页版本（保留真实换行）；下方编辑最终合并结果。";
+            hint.Dock = DockStyle.Fill;
+            hint.TextAlign = ContentAlignment.MiddleLeft;
+            hint.Padding = new Padding(8, 0, 0, 0);
+            layout.Controls.Add(hint, 0, 0);
+
+            SplitContainer compare = new SplitContainer();
+            compare.Dock = DockStyle.Fill;
+            compare.Orientation = Orientation.Vertical;
+            compare.SplitterDistance = 620;
+            compare.Panel1MinSize = 250;
+            compare.Panel2MinSize = 250;
+            compare.Panel1.Controls.Add(CreateComparePane("本地文件", localContent));
+            compare.Panel2.Controls.Add(CreateComparePane("网页回复", generatedContent));
+            layout.Controls.Add(compare, 0, 1);
 
             Label mergedLabel = new Label();
-            mergedLabel.Text = "合并结果（可编辑，默认采用网页版本）";
-            mergedLabel.Dock = DockStyle.Top; mergedLabel.Height = 26;
-            Controls.Add(mergedLabel);
-            _merged = CreateView(generatedContent, false);
+            mergedLabel.Text = "合并结果（可编辑；默认采用网页版本）";
+            mergedLabel.Dock = DockStyle.Fill;
+            mergedLabel.TextAlign = ContentAlignment.MiddleLeft;
+            mergedLabel.Padding = new Padding(8, 0, 0, 0);
+            layout.Controls.Add(mergedLabel, 0, 2);
+
+            _merged = CreateTextView(generatedContent, false);
             _merged.Dock = DockStyle.Fill;
-            Controls.Add(_merged);
+            layout.Controls.Add(_merged, 0, 3);
 
             FlowLayoutPanel buttons = new FlowLayoutPanel();
-            buttons.Dock = DockStyle.Bottom; buttons.Height = 48;
+            buttons.Dock = DockStyle.Fill;
             buttons.FlowDirection = FlowDirection.RightToLeft;
-            Button cancel = new Button(); cancel.Text = "取消"; cancel.DialogResult = DialogResult.Cancel;
-            Button keep = new Button(); keep.Text = "保留本地"; keep.Click += delegate { _merged.Text = localContent; };
-            Button use = new Button(); use.Text = "采用网页版本"; use.Click += delegate { _merged.Text = generatedContent; };
-            Button apply = new Button(); apply.Text = "确认合并并保存"; apply.DialogResult = DialogResult.OK;
-            buttons.Controls.Add(cancel); buttons.Controls.Add(keep); buttons.Controls.Add(use); buttons.Controls.Add(apply);
-            Controls.Add(buttons);
-            AcceptButton = apply; CancelButton = cancel;
+            buttons.Padding = new Padding(6);
+            Button cancel = new Button();
+            cancel.Text = "取消";
+            cancel.DialogResult = DialogResult.Cancel;
+            Button keep = new Button();
+            keep.Text = "保留本地";
+            keep.Click += delegate { _merged.Text = localContent; };
+            Button use = new Button();
+            use.Text = "采用网页版本";
+            use.Click += delegate { _merged.Text = generatedContent; };
+            Button apply = new Button();
+            apply.Text = "确认合并并保存";
+            apply.DialogResult = DialogResult.OK;
+            buttons.Controls.Add(cancel);
+            buttons.Controls.Add(keep);
+            buttons.Controls.Add(use);
+            buttons.Controls.Add(apply);
+            layout.Controls.Add(buttons, 0, 4);
+
+            Controls.Add(layout);
+            AcceptButton = apply;
+            CancelButton = cancel;
         }
 
-        private static TextBox CreateView(string value, bool readOnly)
+        private static Control CreateComparePane(string title, string value)
         {
-            TextBox box = new TextBox();
-            box.Multiline = true; box.ReadOnly = readOnly; box.WordWrap = false;
-            box.ScrollBars = ScrollBars.Both; box.Font = new Font("Consolas", 9F);
-            box.Text = value ?? String.Empty; box.Dock = DockStyle.Fill;
+            TableLayoutPanel pane = new TableLayoutPanel();
+            pane.Dock = DockStyle.Fill;
+            pane.ColumnCount = 1;
+            pane.RowCount = 2;
+            pane.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            pane.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+            pane.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            Label label = new Label();
+            label.Text = title + "（" + CountLines(value) + " 行）";
+            label.Dock = DockStyle.Fill;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            label.Padding = new Padding(6, 0, 0, 0);
+
+            RichTextBox view = CreateTextView(value, true);
+            view.Dock = DockStyle.Fill;
+            pane.Controls.Add(label, 0, 0);
+            pane.Controls.Add(view, 0, 1);
+            return pane;
+        }
+
+        private static RichTextBox CreateTextView(string value, bool readOnly)
+        {
+            RichTextBox box = new RichTextBox();
+            box.Multiline = true;
+            box.ReadOnly = readOnly;
+            box.WordWrap = false;
+            box.AcceptsTab = true;
+            box.DetectUrls = false;
+            box.ScrollBars = RichTextBoxScrollBars.Both;
+            box.Font = new Font("Consolas", 10F);
+            box.BackColor = readOnly ? SystemColors.Window : Color.White;
+            box.HideSelection = false;
+            box.Text = NormalizeLineEndings(value);
             return box;
+        }
+
+        private static string NormalizeLineEndings(string value)
+        {
+            return (value ?? String.Empty).Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
+        }
+
+        private static int CountLines(string value)
+        {
+            if (String.IsNullOrEmpty(value)) return 1;
+            return NormalizeLineEndings(value).Split(new[] { "\r\n" }, StringSplitOptions.None).Length;
         }
     }
 }
