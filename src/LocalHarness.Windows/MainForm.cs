@@ -328,9 +328,18 @@ namespace LocalHarness.Windows
                 _replyBrowser.CoreWebView2.NavigationStarting += delegate(object sender2, CoreWebView2NavigationStartingEventArgs args)
                 {
                     string uri = args.Uri ?? String.Empty;
-                    bool cancel = !String.IsNullOrEmpty(uri) &&
-                        !uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
-                    Log("回复视图导航开始：URI=" + uri + "，Cancel=" + cancel);
+                    // NavigateToString 会通过 data:text/html;charset=utf-8;base64,... 加载本地 HTML。
+                    // 只放行该本地 HTML 数据页和 about:blank，其余导航仍然拦截。
+                    bool isLocalHtml = uri.StartsWith(
+                        "data:text/html;charset=utf-8;base64,",
+                        StringComparison.OrdinalIgnoreCase);
+                    bool isBlank = uri.StartsWith(
+                        "about:blank",
+                        StringComparison.OrdinalIgnoreCase);
+                    bool cancel = !String.IsNullOrEmpty(uri) && !isLocalHtml && !isBlank;
+                    Log("回复视图导航开始：URI前缀=" +
+                        (uri.Length > 80 ? uri.Substring(0, 80) : uri) +
+                        "，LocalHtml=" + isLocalHtml + "，Cancel=" + cancel);
                     // 回复内容中的链接不允许让嵌入视图跳转到外部站点。
                     if (cancel) args.Cancel = true;
                 };
