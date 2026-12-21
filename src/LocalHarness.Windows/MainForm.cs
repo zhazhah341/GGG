@@ -66,11 +66,12 @@ namespace LocalHarness.Windows
             bar.Controls.Add(_taskInput);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 175;
+            _sendTaskButton.Enabled = false;
             bar.Controls.Add(_sendTaskButton);
             _cancelTaskButton = MakeButton("取消当前任务", CancelTask);
             _cancelTaskButton.Enabled = false;
             bar.Controls.Add(_cancelTaskButton);
-            _connectButton = MakeButton("连接 ChatGPT（只读）", ConnectChatGpt);
+            _connectButton = MakeButton("连接 ChatGPT", ConnectChatGpt);
             bar.Controls.Add(_connectButton);
             _refreshButton = MakeButton("刷新页面信息", RefreshPage);
             _refreshButton.Enabled = false;
@@ -111,7 +112,7 @@ namespace LocalHarness.Windows
 
             Log("Local Harness 已启动。");
             Log("Workspace: " + _workspace);
-            Log("当前功能：工作区检查、打开工作区、Edge CDP 端口探测、日志清空、ChatGPT 对话只读提取（优先读取最新助手回复）。");
+            Log("当前功能：连接 Edge ChatGPT、手动确认发送任务、等待回复、保存结果、预览并确认本地文件变更。");
         }
 
         private static Button MakeButton(string text, EventHandler handler)
@@ -183,11 +184,12 @@ namespace LocalHarness.Windows
                 _page = page;
                 string summary = await page.ReadPageSummaryAsync(cts.Token);
                 if (_closing || IsDisposed) return;
-                Log("ChatGPT 只读连接成功。");
+                Log("ChatGPT 页面连接成功。");
                 LogPageSummary(summary);
-                _status.Text = "状态：已连接 ChatGPT（只读）";
+                _status.Text = "状态：已连接 ChatGPT（可发送任务）";
                 _refreshButton.Enabled = true;
                 _disconnectButton.Enabled = true;
+                _sendTaskButton.Enabled = true;
             }
             catch (OperationCanceledException) { if (!_closing) { Log("连接操作已取消或超时。"); _status.Text = "状态：连接已取消"; } }
             catch (Exception ex) { if (!_closing) { Log("ChatGPT 连接失败：" + ex.Message); Log("请确认 Edge 已使用 9222 端口启动，并已登录 ChatGPT。"); _status.Text = "状态：ChatGPT 连接失败"; } }
@@ -226,7 +228,7 @@ namespace LocalHarness.Windows
         {
             CdpPage page = _page; _page = null;
             if (page != null) { try { page.Dispose(); } catch (Exception ex) { Log("释放连接时出现提示：" + ex.Message); } }
-            _refreshButton.Enabled = false; _disconnectButton.Enabled = false;
+            _refreshButton.Enabled = false; _disconnectButton.Enabled = false; _sendTaskButton.Enabled = false;
             _status.Text = "状态：已断开 ChatGPT"; Log("ChatGPT CDP 连接已断开。");
         }
 
