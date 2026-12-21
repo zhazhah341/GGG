@@ -95,7 +95,7 @@ namespace LocalHarness.Browser
                 // Prefer the currently visible conversation root; hidden previous threads
                 // can remain mounted in the SPA DOM after switching chats.
                 " function isVisible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var st=window.getComputedStyle(p);if(st.display==='none'||st.visibility==='hidden'||st.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
-                " var roots=Array.prototype.slice.call(main.querySelectorAll('[data-thread-find-target=\\"conversation\\"]')).filter(isVisible);" +
+                " var roots=Array.prototype.slice.call(main.querySelectorAll('[data-thread-find-target=\"conversation\"]')).filter(isVisible);" +
                 " var scope=roots.length?roots[roots.length-1]:main;" +
                 " var selectors=['[data-chatgpt-search-unit-key$=\":user\"],[data-chatgpt-search-unit-key$=\":assistant\"]','[data-content-search-unit-key$=\":user\"],[data-content-search-unit-key$=\":assistant\"]','[data-message-author-role=\"user\"],[data-message-author-role=\"assistant\"]'];" +
                 " var nodes=[]; var usedSelector='';" +
@@ -277,7 +277,7 @@ namespace LocalHarness.Browser
                 " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
                 // Ignore hidden messages left mounted by ChatGPT's SPA when another chat is opened.
                 " function isVisible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var st=window.getComputedStyle(p);if(st.display==='none'||st.visibility==='hidden'||st.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
-                " var roots=Array.prototype.slice.call(main.querySelectorAll('[data-thread-find-target=\\"conversation\\"]')).filter(isVisible);" +
+                " var roots=Array.prototype.slice.call(main.querySelectorAll('[data-thread-find-target=\"conversation\"]')).filter(isVisible);" +
                 " var scope=roots.length?roots[roots.length-1]:main;" +
                 " var nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-chatgpt-search-unit-key$=\":assistant\"],[data-content-search-unit-key$=\":assistant\"]')).filter(isVisible);" +
                 " if(!nodes.length) nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-markdown-text-style=\"assistant-message\"]')).filter(isVisible);" +
