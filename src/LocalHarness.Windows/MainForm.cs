@@ -103,17 +103,6 @@ namespace LocalHarness.Windows
             _log.MaxLength = 1000000;
             _log.Font = new System.Drawing.Font("Consolas", 9F);
 
-            _mainSplit = new SplitContainer();
-            _mainSplit.Dock = DockStyle.Fill;
-            _mainSplit.Orientation = Orientation.Horizontal;
-            _mainSplit.FixedPanel = FixedPanel.Panel1;
-            _mainSplit.SplitterWidth = 6;
-            _mainSplit.Panel1MinSize = 100;
-            _mainSplit.Panel2MinSize = 80;
-            _mainSplit.SplitterDistance = 245;
-            _mainSplit.Panel1.Controls.Add(latestGroup);
-            _mainSplit.Panel2.Controls.Add(_log);
-
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
             bottom.Height = 55;
@@ -144,6 +133,17 @@ namespace LocalHarness.Windows
             _replyBrowser.Dock = DockStyle.Fill;
             latestGroup.Controls.Add(_replyBrowser);
             latestGroup.Controls.Add(_latestReply);
+
+            _mainSplit = new SplitContainer();
+            _mainSplit.Dock = DockStyle.Fill;
+            _mainSplit.Orientation = Orientation.Horizontal;
+            _mainSplit.FixedPanel = FixedPanel.Panel1;
+            _mainSplit.SplitterWidth = 6;
+            _mainSplit.Panel1MinSize = 100;
+            _mainSplit.Panel2MinSize = 80;
+            _mainSplit.SplitterDistance = 245;
+            _mainSplit.Panel1.Controls.Add(latestGroup);
+            _mainSplit.Panel2.Controls.Add(_log);
 
             _toggleLogButton = MakeButton("隐藏日志", ToggleLogWindow);
             _toggleLogButton.Width = 95;
