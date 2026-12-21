@@ -36,6 +36,8 @@ namespace LocalHarness.Windows
         private readonly Button _sendTaskButton;
         private readonly Button _cancelTaskButton;
         private CancellationTokenSource _taskCts;
+        private readonly SplitContainer _mainSplit;
+        private readonly Button _toggleLogButton;
 
         public MainForm()
         {
@@ -101,6 +103,17 @@ namespace LocalHarness.Windows
             _log.MaxLength = 1000000;
             _log.Font = new System.Drawing.Font("Consolas", 9F);
 
+            _mainSplit = new SplitContainer();
+            _mainSplit.Dock = DockStyle.Fill;
+            _mainSplit.Orientation = Orientation.Horizontal;
+            _mainSplit.FixedPanel = FixedPanel.Panel1;
+            _mainSplit.SplitterWidth = 6;
+            _mainSplit.Panel1MinSize = 100;
+            _mainSplit.Panel2MinSize = 80;
+            _mainSplit.SplitterDistance = 245;
+            _mainSplit.Panel1.Controls.Add(latestGroup);
+            _mainSplit.Panel2.Controls.Add(_log);
+
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
             bottom.Height = 55;
@@ -132,8 +145,11 @@ namespace LocalHarness.Windows
             latestGroup.Controls.Add(_replyBrowser);
             latestGroup.Controls.Add(_latestReply);
 
-            Controls.Add(_log);
-            Controls.Add(latestGroup);
+            _toggleLogButton = MakeButton("隐藏日志", ToggleLogWindow);
+            _toggleLogButton.Width = 95;
+            bar.Controls.Add(_toggleLogButton);
+
+            Controls.Add(_mainSplit);
             Controls.Add(bottom);
             Controls.Add(_status);
             Controls.Add(bar);
@@ -665,6 +681,20 @@ namespace LocalHarness.Windows
             {
                 _taskCts.Cancel();
                 Log("已请求取消当前任务。");
+            }
+        }
+
+        private void ToggleLogWindow(object sender, EventArgs e)
+        {
+            if (_mainSplit.Panel2Collapsed)
+            {
+                _mainSplit.Panel2Collapsed = false;
+                _toggleLogButton.Text = "隐藏日志";
+            }
+            else
+            {
+                _mainSplit.Panel2Collapsed = true;
+                _toggleLogButton.Text = "显示日志";
             }
         }
 
