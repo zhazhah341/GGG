@@ -336,12 +336,39 @@ namespace LocalHarness.Windows
                     bool isBlank = uri.StartsWith(
                         "about:blank",
                         StringComparison.OrdinalIgnoreCase);
+                    bool isHttpLink = false;
+                    Uri targetUri;
+                    if (Uri.TryCreate(uri, UriKind.Absolute, out targetUri))
+                    {
+                        isHttpLink = targetUri.Scheme == Uri.UriSchemeHttp ||
+                            targetUri.Scheme == Uri.UriSchemeHttps;
+                    }
                     bool cancel = !String.IsNullOrEmpty(uri) && !isLocalHtml && !isBlank;
                     Log("回复视图导航开始：URI前缀=" +
                         (uri.Length > 80 ? uri.Substring(0, 80) : uri) +
-                        "，LocalHtml=" + isLocalHtml + "，Cancel=" + cancel);
-                    // 回复内容中的链接不允许让嵌入视图跳转到外部站点。
-                    if (cancel) args.Cancel = true;
+                        "，LocalHtml=" + isLocalHtml + "，HttpLink=" + isHttpLink +
+                        "，UserInitiated=" + args.IsUserInitiated + "，Cancel=" + cancel);
+                    if (cancel)
+                    {
+                        // 链接只在用户明确点击时交给系统默认浏览器；不允许嵌入视图跳转，
+                        // 也不放行 file/javascript/data 等其他协议。
+                        args.Cancel = true;
+                        if (isHttpLink && args.IsUserInitiated)
+                        {
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo(targetUri.AbsoluteUri)
+                                {
+                                    UseShellExecute = true
+                                });
+                                Log("已将用户点击的网页链接交给默认浏览器：" + targetUri.Host);
+                            }
+                            catch (Exception ex)
+                            {
+                                Log("打开网页链接失败：" + ex.Message);
+                            }
+                        }
+                    }
                 };
                 _replyBrowser.CoreWebView2.NavigationCompleted += async delegate(object sender2, CoreWebView2NavigationCompletedEventArgs args)
                 {
@@ -423,7 +450,7 @@ namespace LocalHarness.Windows
                 "pre{white-space:pre;overflow-x:auto;background:#f5f5f5;border:1px solid #e5e5e5;border-radius:9px;padding:14px 16px;font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.55;}" +
                 "code{font-family:Consolas,Monaco,monospace;background:#f2f2f2;border-radius:4px;padding:2px 4px;font-size:.92em;}pre code{background:transparent;padding:0;}" +
                 "table{border-collapse:collapse;width:100%;margin:14px 0;}th,td{border:1px solid #ddd;padding:7px 10px;text-align:left;}th{background:#f5f5f5;}" +
-                "a{color:#2563eb;text-decoration:none;pointer-events:none;}hr{border:0;border-top:1px solid #ddd;margin:22px 0;}" +
+                "a{color:#2563eb;text-decoration:underline;cursor:pointer;}a:hover{color:#1d4ed8;text-decoration:underline;}hr{border:0;border-top:1px solid #ddd;margin:22px 0;}" +
                 "</style></head><body><main class='message'>" + body + "</main></body></html>";
             Log("Markdown 转 HTML 完成：正文HTML字符数=" + body.Length +
                 "，完整HTML字符数=" + html.Length +
