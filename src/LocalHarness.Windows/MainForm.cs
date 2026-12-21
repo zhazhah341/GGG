@@ -19,6 +19,8 @@ namespace LocalHarness.Windows
         private readonly Button _connectButton;
         private readonly Button _refreshButton;
         private readonly Button _disconnectButton;
+        private readonly TextBox _taskInput;
+        private readonly Button _sendTaskButton;
         private CdpPage _page;
         private CancellationTokenSource _connectCts;
         private bool _closing;
@@ -60,6 +62,30 @@ namespace LocalHarness.Windows
             _status.Padding = new Padding(10, 7, 0, 0);
             _status.Text = "状态：就绪（尚未连接 Edge）";
 
+            Panel taskPanel = new Panel();
+            taskPanel.Dock = DockStyle.Top;
+            taskPanel.Height = 92;
+            taskPanel.Padding = new Padding(8, 4, 8, 4);
+            FlowLayoutPanel taskRow = new FlowLayoutPanel();
+            taskRow.Dock = DockStyle.Fill;
+            taskRow.WrapContents = false;
+            taskRow.AutoScroll = true;
+            _taskInput = new TextBox();
+            _taskInput.Multiline = true;
+            _taskInput.AcceptsReturn = true;
+            _taskInput.ScrollBars = ScrollBars.Vertical;
+            _taskInput.Width = 760;
+            _taskInput.Height = 68;
+            _taskInput.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
+            _taskInput.PlaceholderText = "输入要发送给 ChatGPT 的任务（连接后点击发送）";
+            taskRow.Controls.Add(_taskInput);
+            _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
+            _sendTaskButton.Width = 190;
+            _sendTaskButton.Height = 64;
+            _sendTaskButton.Enabled = false;
+            taskRow.Controls.Add(_sendTaskButton);
+            taskPanel.Controls.Add(taskRow);
+
             _log = new TextBox();
             _log.Dock = DockStyle.Fill;
             _log.Multiline = true;
@@ -75,12 +101,13 @@ namespace LocalHarness.Windows
             bottom.Padding = new Padding(10);
             Label note = new Label();
             note.Dock = DockStyle.Fill;
-            note.Text = "ChatGPT 接入为只读模式：读取标题、URL 和最新助手回复；不会发送消息或读取 Cookie、密码。";
+            note.Text = "任务发送由用户点击触发；只操作当前已登录页面，不读取 Cookie/密码，不绕过登录、验证码或页面安全确认。";
             bottom.Controls.Add(note);
 
             Controls.Add(_log);
             Controls.Add(bottom);
             Controls.Add(_status);
+            Controls.Add(taskPanel);
             Controls.Add(bar);
             FormClosing += MainForm_FormClosing;
 
@@ -163,6 +190,7 @@ namespace LocalHarness.Windows
                 _status.Text = "状态：已连接 ChatGPT（只读）";
                 _refreshButton.Enabled = true;
                 _disconnectButton.Enabled = true;
+                _sendTaskButton.Enabled = true;
             }
             catch (OperationCanceledException) { if (!_closing) { Log("连接操作已取消或超时。"); _status.Text = "状态：连接已取消"; } }
             catch (Exception ex) { if (!_closing) { Log("ChatGPT 连接失败：" + ex.Message); Log("请确认 Edge 已使用 9222 端口启动，并已登录 ChatGPT。"); _status.Text = "状态：ChatGPT 连接失败"; } }
@@ -201,8 +229,61 @@ namespace LocalHarness.Windows
         {
             CdpPage page = _page; _page = null;
             if (page != null) { try { page.Dispose(); } catch (Exception ex) { Log("释放连接时出现提示：" + ex.Message); } }
-            _refreshButton.Enabled = false; _disconnectButton.Enabled = false;
+            _refreshButton.Enabled = false; _disconnectButton.Enabled = false; _sendTaskButton.Enabled = false;
             _status.Text = "状态：已断开 ChatGPT"; Log("ChatGPT CDP 连接已断开。");
+        }
+
+        private async void SendTask(object sender, EventArgs e)
+        {
+            CdpPage page = _page;
+            string prompt = _taskInput.Text;
+            if (page == null)
+            {
+                MessageBox.Show(this, "请先连接已登录 ChatGPT 的 Edge 页面。", "尚未连接", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (String.IsNullOrWhiteSpace(prompt))
+            {
+                MessageBox.Show(this, "请先输入任务内容。", "任务为空", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            _sendTaskButton.Enabled = false;
+            _connectButton.Enabled = false;
+            _status.Text = "状态：任务已发送，正在等待 ChatGPT 回复……";
+            Log("开始执行任务；消息将通过当前页面的可见输入框发送。");
+            try
+            {
+                using (CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)))
+                {
+                    string reply = await page.SendAndWaitAsync(prompt, TimeSpan.FromMinutes(5), cts.Token);
+                    if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
+                    Log("ChatGPT 已返回稳定回复：");
+                    Log(reply);
+                    string outputDirectory = Path.Combine(_workspace, "ChatGPT");
+                    Directory.CreateDirectory(outputDirectory);
+                    string filePath = Path.Combine(outputDirectory, "Task_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".txt");
+                    File.WriteAllText(filePath, reply, new System.Text.UTF8Encoding(true));
+                    Log("任务回复已保存：" + filePath);
+                    _status.Text = "状态：任务完成，回复已保存";
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_closing) { Log("任务等待已取消。"); _status.Text = "状态：任务已取消"; }
+            }
+            catch (Exception ex)
+            {
+                if (!_closing) { Log("任务执行失败：" + ex.Message); _status.Text = "状态：任务执行失败"; }
+            }
+            finally
+            {
+                if (!_closing && !IsDisposed)
+                {
+                    _sendTaskButton.Enabled = _page != null;
+                    _connectButton.Enabled = true;
+                }
+            }
         }
 
         private void LogPageSummary(string summary)
