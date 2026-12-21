@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -264,6 +265,7 @@ namespace LocalHarness.Windows
                     string filePath = Path.Combine(outputDirectory, "Task_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".txt");
                     File.WriteAllText(filePath, reply, new System.Text.UTF8Encoding(true));
                     Log("任务回复已保存：" + filePath);
+                    await ProcessFileChangesAsync(reply);
                     _status.Text = "状态：任务完成，回复已保存";
                 }
             }
@@ -282,6 +284,95 @@ namespace LocalHarness.Windows
                     _sendTaskButton.Enabled = _page != null;
                     _connectButton.Enabled = true;
                 }
+            }
+        }
+
+
+        private async Task ProcessFileChangesAsync(string reply)
+        {
+            try
+            {
+                WorkspacePathPolicy policy = new WorkspacePathPolicy(_workspace);
+                FileChangeProtocolParser parser = new FileChangeProtocolParser();
+                System.Collections.Generic.IList<ProposedFileChange> changes = parser.Parse(reply, policy);
+                if (changes.Count == 0) return;
+
+                WorkspaceFileService files = new WorkspaceFileService(policy, 2 * 1024 * 1024);
+                StringBuilder preview = new StringBuilder();
+                preview.AppendLine("检测到 " + changes.Count + " 个文件变更提案。请逐项检查，确认后才会写入工作区。");
+                preview.AppendLine("所有文件均限制在 LocalHarness Workspace 内；不会执行生成的程序或脚本。");
+
+                foreach (ProposedFileChange change in changes)
+                {
+                    string target = policy.Resolve(change.RelativePath);
+                    policy.RejectReparsePoints(target);
+                    bool exists = File.Exists(target);
+                    if (change.Action == "create" && exists)
+                        throw new InvalidOperationException("CREATE_TARGET_ALREADY_EXISTS: " + change.RelativePath);
+                    if (change.Action == "replace" && !exists)
+                        throw new FileNotFoundException("REPLACE_TARGET_NOT_FOUND: " + change.RelativePath);
+
+                    preview.AppendLine();
+                    preview.AppendLine("============================================================");
+                    preview.AppendLine(change.Action.ToUpperInvariant() + "  " + change.RelativePath);
+                    preview.AppendLine("============================================================");
+                    if (exists)
+                    {
+                        WorkspaceFileSnapshot snapshot = await files.ReadSnapshotAsync(change.RelativePath, CancellationToken.None);
+                        string oldText = Encoding.UTF8.GetString(snapshot.Content);
+                        preview.AppendLine("--- 当前文件（前 12000 字符） ---");
+                        preview.AppendLine(oldText.Length > 12000 ? oldText.Substring(0, 12000) + "\r\n...[预览截断]" : oldText);
+                    }
+                    else
+                    {
+                        preview.AppendLine("--- 当前文件：不存在（新建） ---");
+                    }
+                    preview.AppendLine("--- 提议内容（前 12000 字符） ---");
+                    preview.AppendLine(change.Content.Length > 12000 ? change.Content.Substring(0, 12000) + "\r\n...[预览截断]" : change.Content);
+                }
+
+                using (FileChangePreviewDialog dialog = new FileChangePreviewDialog(preview.ToString()))
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                    {
+                        Log("用户取消文件变更；没有应用任何提案。");
+                        return;
+                    }
+                }
+
+                string backupRoot = Path.Combine(_workspace, "Backups", DateTime.Now.ToString("yyyyMMdd_HHmmss_fff"));
+                foreach (ProposedFileChange change in changes)
+                {
+                    string target = policy.Resolve(change.RelativePath);
+                    policy.RejectReparsePoints(target);
+                    string directory = Path.GetDirectoryName(target);
+                    Directory.CreateDirectory(directory);
+                    policy.RejectReparsePoints(target);
+                    byte[] newBytes = new UTF8Encoding(true).GetBytes(change.Content);
+
+                    if (change.Action == "create")
+                    {
+                        await files.CreateNewAsync(change.RelativePath, newBytes, CancellationToken.None);
+                        Log("已新建文件：" + change.RelativePath);
+                    }
+                    else
+                    {
+                        WorkspaceFileSnapshot snapshot = await files.ReadSnapshotAsync(change.RelativePath, CancellationToken.None);
+                        string backupPath = Path.Combine(backupRoot, change.RelativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar) + ".bak");
+                        string backupDirectory = Path.GetDirectoryName(backupPath);
+                        Directory.CreateDirectory(backupDirectory);
+                        File.WriteAllBytes(backupPath, snapshot.Content);
+                        await files.ReplaceAsync(change.RelativePath, newBytes, snapshot.Sha256, CancellationToken.None);
+                        Log("已备份并替换：" + change.RelativePath + "；备份：" + backupPath);
+                    }
+                }
+
+                Log("文件变更应用完成。备份目录：" + backupRoot);
+            }
+            catch (Exception ex)
+            {
+                Log("文件协议未应用或应用中断：" + ex.Message);
+                Log("请检查 Workspace 和备份目录；不会自动执行任何生成文件。");
             }
         }
 
