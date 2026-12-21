@@ -433,6 +433,10 @@ namespace LocalHarness.Windows
             _sendTaskButton.Enabled = false;
             _cancelTaskButton.Enabled = true;
             _taskInput.Enabled = false;
+            // 任务执行期间锁定会改变 CDP 页面生命周期的按钮，避免连接被提前释放。
+            _connectButton.Enabled = false;
+            _refreshButton.Enabled = false;
+            _disconnectButton.Enabled = false;
             _status.Text = "状态：正在等待 ChatGPT 回复";
             try
             {
@@ -503,9 +507,12 @@ namespace LocalHarness.Windows
                 cts.Dispose();
                 if (!_closing && !IsDisposed)
                 {
-                    _sendTaskButton.Enabled = true;
+                    _sendTaskButton.Enabled = _page != null;
                     _cancelTaskButton.Enabled = false;
                     _taskInput.Enabled = true;
+                    _connectButton.Enabled = true;
+                    _refreshButton.Enabled = _page != null;
+                    _disconnectButton.Enabled = _page != null;
                 }
             }
         }
