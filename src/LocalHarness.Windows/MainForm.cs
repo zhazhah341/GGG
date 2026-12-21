@@ -240,7 +240,11 @@ namespace LocalHarness.Windows
                 return;
             }
 
-            Log("页面摘要（完整内容）：");
+            Log("页面内容提取完成。");
+            Log("提取统计：字符数=" + summary.Length +
+                "，行数=" + summary.Split(new[] { "\\r\\n", "\\n" }, StringSplitOptions.None).Length +
+                "，UTF-8 字节数=" + Encoding.UTF8.GetByteCount(summary));
+            Log("以下为提取正文（若日志窗口达到上限，请以保存的 TXT 文件为准）：");
             Log(summary);
 
             // 自动保存完整提取内容
