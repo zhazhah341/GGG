@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 
 namespace LocalHarness.Browser
 {
@@ -186,6 +187,100 @@ namespace LocalHarness.Browser
 
                 "  return text;" +
 
+                "})()";
+        }
+
+
+        /// <summary>
+        /// Sends one prompt after an explicit user action in the LocalHarness UI.
+        /// Uses the visible ChatGPT composer and send button; it does not bypass page safeguards.
+        /// </summary>
+        public async Task<string> SendAndWaitAsync(
+            string prompt,
+            TimeSpan timeout,
+            CancellationToken token)
+        {
+            ThrowIfDisposed();
+            if (String.IsNullOrWhiteSpace(prompt))
+                throw new ArgumentException("PROMPT_REQUIRED", "prompt");
+            if (timeout <= TimeSpan.Zero)
+                throw new ArgumentOutOfRangeException("timeout");
+
+            string previous = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
+            string script = BuildSendPromptScript(prompt);
+            string sendResult = await EvaluateAsync(script, token).ConfigureAwait(false);
+            if (!String.Equals(sendResult, "SENT", StringComparison.Ordinal))
+                throw new InvalidOperationException("CHATGPT_SEND_FAILED: " + sendResult);
+
+            DateTime deadline = DateTime.UtcNow.Add(timeout);
+            string last = String.Empty;
+            int stableReads = 0;
+            while (DateTime.UtcNow < deadline)
+            {
+                token.ThrowIfCancellationRequested();
+                await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+                string current = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
+                if (String.IsNullOrWhiteSpace(current) ||
+                    current.StartsWith("ERROR:", StringComparison.Ordinal))
+                    continue;
+
+                if (!String.Equals(current, previous, StringComparison.Ordinal))
+                {
+                    if (String.Equals(current, last, StringComparison.Ordinal))
+                        stableReads++;
+                    else
+                    {
+                        last = current;
+                        stableReads = 0;
+                    }
+
+                    // Three identical reads reduce the chance of returning a partial streaming answer.
+                    if (stableReads >= 2)
+                        return current;
+                }
+            }
+
+            throw new TimeoutException("CHATGPT_REPLY_TIMEOUT");
+        }
+
+        private static string BuildSendPromptScript(string prompt)
+        {
+            string encoded = new JavaScriptSerializer().Serialize(prompt);
+            return
+                "(function() {" +
+                " var text = " + encoded + ";" +
+                " var selectors = ['main [contenteditable=\\"true\\"]','main [role=\\"textbox\\"]','main textarea'];" +
+                " var composer = null;" +
+                " for (var i=0;i<selectors.length && !composer;i++) {" +
+                "   var nodes=document.querySelectorAll(selectors[i]);" +
+                "   for (var j=nodes.length-1;j>=0;j--) {" +
+                "     var n=nodes[j]; var r=n.getBoundingClientRect();" +
+                "     if (r.width>0 && r.height>0 && !n.closest('.bg-user-message')) { composer=n; break; }" +
+                "   }" +
+                " }" +
+                " if (!composer) return 'COMPOSER_NOT_FOUND';" +
+                " composer.focus();" +
+                " if (composer.isContentEditable || composer.getAttribute('contenteditable')==='true') {" +
+                "   composer.replaceChildren();" +
+                "   var selection=window.getSelection(); var range=document.createRange();" +
+                "   range.selectNodeContents(composer); selection.removeAllRanges(); selection.addRange(range);" +
+                "   if (!document.execCommand('insertText', false, text)) composer.textContent=text;" +
+                " } else {" +
+                "   var proto=Object.getPrototypeOf(composer);" +
+                "   var descriptor=Object.getOwnPropertyDescriptor(proto,'value');" +
+                "   if (descriptor && descriptor.set) descriptor.set.call(composer,text); else composer.value=text;" +
+                " }" +
+                " composer.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));" +
+                " composer.dispatchEvent(new Event('change',{bubbles:true}));" +
+                " var buttons=[" +
+                "   document.querySelector('main button[data-testid=\\"send-button\\"]')," +
+                "   document.querySelector('main button[aria-label*=\\"Send\\"]')," +
+                "   document.querySelector('main button[aria-label*=\\"发送\\"]')," +
+                "   composer.closest('form') && composer.closest('form').querySelector('button[type=\\"submit\\"]')" +
+                " ]; var send=null;" +
+                " for(var k=0;k<buttons.length;k++) if(buttons[k] && !buttons[k].disabled) {send=buttons[k];break;}" +
+                " if(!send) return 'SEND_BUTTON_NOT_FOUND';" +
+                " send.click(); return 'SENT';" +
                 "})()";
         }
 
