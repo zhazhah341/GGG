@@ -92,7 +92,9 @@ namespace LocalHarness.Browser
                 "(function() {" +
                 " var main=document.querySelector('main');" +
                 " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
-                " var scope=main.querySelector('[data-thread-find-target=\"conversation\"]')||main;" +
+                // Search the complete main region: the conversation scroll container
+                // may be a partial/virtualized subtree that omits the newest rendered turn.
+                " var scope=main;" +
                 " var selectors=['[data-chatgpt-search-unit-key$=\":user\"],[data-chatgpt-search-unit-key$=\":assistant\"]','[data-content-search-unit-key$=\":user\"],[data-content-search-unit-key$=\":assistant\"]','[data-message-author-role=\"user\"],[data-message-author-role=\"assistant\"]'];" +
                 " var nodes=[]; var usedSelector='';" +
                 " for(var si=0;si<selectors.length;si++){nodes=Array.prototype.slice.call(scope.querySelectorAll(selectors[si]));if(nodes.length){usedSelector=selectors[si];break;}}" +
