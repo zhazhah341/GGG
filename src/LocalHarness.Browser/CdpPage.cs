@@ -58,6 +58,87 @@ namespace LocalHarness.Browser
         }
 
         /// <summary>
+        /// 由用户在本地界面明确点击后发送单条任务，并等待新回复稳定。
+        /// 不读取登录凭据；仅操作当前已登录页面的输入框。
+        /// </summary>
+        public async Task<string> SendAndWaitForReplyAsync(
+            string message, TimeSpan timeout, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            if (String.IsNullOrWhiteSpace(message))
+                throw new ArgumentException("任务内容不能为空。", "message");
+            if (message.Length > 50000)
+                throw new ArgumentOutOfRangeException("message", "单条任务不能超过 50000 个字符。");
+            if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(10))
+                throw new ArgumentOutOfRangeException("timeout");
+
+            string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
+            string script =
+                "(function() {" +
+                " var text = " + encoded + ";" +
+                " var main = document.querySelector('main');" +
+                " if (!main) return 'ERROR: MAIN_NOT_FOUND';" +
+                " var selectors = ['main [contenteditable=\"true\"]','main textarea','main [role=\"textbox\"]'];" +
+                " var editor = null;" +
+                " for (var i=0;i<selectors.length && !editor;i++) {" +
+                "  var nodes=main.querySelectorAll(selectors[i]);" +
+                "  for(var j=nodes.length-1;j>=0;j--) {" +
+                "   var n=nodes[j]; var r=n.getBoundingClientRect();" +
+                "   if(r.width>0 && r.height>0 && !n.disabled && n.getAttribute('aria-disabled')!=='true') { editor=n; break; }" +
+                "  }" +
+                " }" +
+                " if(!editor) return 'ERROR: COMPOSER_NOT_FOUND';" +
+                " editor.focus();" +
+                " if(editor.tagName==='TEXTAREA' || editor.tagName==='INPUT') {" +
+                "  var proto=editor.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;" +
+                "  var setter=Object.getOwnPropertyDescriptor(proto,'value').set; setter.call(editor,text);" +
+                " } else {" +
+                "  editor.textContent=text;" +
+                " }" +
+                " editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));" +
+                " editor.dispatchEvent(new Event('change',{bubbles:true}));" +
+                " var buttons=main.querySelectorAll('button'); var send=null;" +
+                " for(var k=buttons.length-1;k>=0;k--) {" +
+                "  var b=buttons[k]; var label=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('data-testid')||'')).toLowerCase();" +
+                "  if((label.indexOf('send')>=0 || label.indexOf('submit')>=0 || b.getAttribute('data-testid')==='send-button') && !b.disabled && b.getAttribute('aria-disabled')!=='true') { send=b; break; }" +
+                " }" +
+                " if(!send) return 'ERROR: SEND_BUTTON_NOT_FOUND';" +
+                " send.click(); return 'OK';" +
+                "})()";
+
+            string sendResult = await EvaluateAsync(script, token).ConfigureAwait(false);
+            if (!String.Equals(sendResult, "OK", StringComparison.Ordinal))
+                throw new InvalidOperationException("MESSAGE_SEND_FAILED: " + sendResult);
+
+            DateTime deadline = DateTime.UtcNow.Add(timeout);
+            string last = String.Empty;
+            int stableCount = 0;
+            while (DateTime.UtcNow < deadline)
+            {
+                token.ThrowIfCancellationRequested();
+                string current = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
+                if (!String.IsNullOrWhiteSpace(current) &&
+                    !current.StartsWith("ERROR:", StringComparison.Ordinal) &&
+                    !String.Equals(current, last, StringComparison.Ordinal))
+                {
+                    last = current;
+                    stableCount = 0;
+                }
+                else if (!String.IsNullOrWhiteSpace(last) &&
+                         String.Equals(current, last, StringComparison.Ordinal))
+                {
+                    stableCount++;
+                    if (stableCount >= 3)
+                        return last;
+                }
+                await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+            }
+            if (!String.IsNullOrWhiteSpace(last))
+                throw new TimeoutException("助手回复未能在限定时间内稳定完成；当前已提取到部分内容。");
+            throw new TimeoutException("等待助手回复超时。");
+        }
+
+        /// <summary>
         /// 自动提取最后一条用户消息之后的页面内容。
         /// 只读取 DOM，不执行页面交互。
         /// </summary>
