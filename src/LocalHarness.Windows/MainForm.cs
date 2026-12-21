@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Threading;
-using System.Threading.Tasks;
+using System.Threading.Tasks;\nusing System.Collections.Generic;\nusing System.Text;
 using System.Windows.Forms;
 using LocalHarness.Tools;
 using LocalHarness.Browser;
@@ -23,7 +23,7 @@ namespace LocalHarness.Windows
         private CancellationTokenSource _connectCts;
         private bool _closing;
         private const int MaxLogChars = 1000000;
-        private const int PreviewChars = 1000000;
+        private const int PreviewChars = 1000000;\n        private readonly TextBox _taskInput;\n        private readonly Button _sendTaskButton;\n        private readonly Button _cancelTaskButton;\n        private CancellationTokenSource _taskCts;
 
         public MainForm()
         {
@@ -37,7 +37,7 @@ namespace LocalHarness.Windows
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
             bar.Dock = DockStyle.Top;
-            bar.Height = 84;
+            bar.Height = 150;
             bar.Padding = new Padding(8, 7, 8, 4);
             bar.WrapContents = true;
             bar.Controls.Add(MakeButton("检查工作区", CheckWorkspace));
@@ -45,6 +45,25 @@ namespace LocalHarness.Windows
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
+            Label taskLabel = new Label();
+            taskLabel.Text = "任务内容（点击发送后才会提交）：";
+            taskLabel.AutoSize = true;
+            taskLabel.Margin = new Padding(5, 10, 5, 3);
+            bar.Controls.Add(taskLabel);
+            _taskInput = new TextBox();
+            _taskInput.Multiline = true;
+            _taskInput.ScrollBars = ScrollBars.Vertical;
+            _taskInput.Width = 620;
+            _taskInput.Height = 58;
+            _taskInput.MaxLength = 50000;
+            _taskInput.Margin = new Padding(3, 3, 8, 3);
+            bar.Controls.Add(_taskInput);
+            _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
+            _sendTaskButton.Width = 175;
+            bar.Controls.Add(_sendTaskButton);
+            _cancelTaskButton = MakeButton("取消当前任务", CancelTask);
+            _cancelTaskButton.Enabled = false;
+            bar.Controls.Add(_cancelTaskButton);
             _connectButton = MakeButton("连接 ChatGPT（只读）", ConnectChatGpt);
             bar.Controls.Add(_connectButton);
             _refreshButton = MakeButton("刷新页面信息", RefreshPage);
@@ -75,7 +94,7 @@ namespace LocalHarness.Windows
             bottom.Padding = new Padding(10);
             Label note = new Label();
             note.Dock = DockStyle.Fill;
-            note.Text = "ChatGPT 接入为只读模式：读取标题、URL 和最新助手回复；不会发送消息或读取 Cookie、密码。";
+            note.Text = "ChatGPT 使用本机 Edge CDP：读取页面；任务发送由用户点击触发。文件变更仅在预览并确认后写入；不读取 Cookie/密码，不执行生成脚本。";
             bottom.Controls.Add(note);
 
             Controls.Add(_log);
@@ -248,6 +267,126 @@ namespace LocalHarness.Windows
             }
         }
 
+        private async void SendTask(object sender, EventArgs e)
+        {
+            CdpPage page = _page;
+            string task = _taskInput.Text.Trim();
+            if (page == null)
+            {
+                MessageBox.Show(this, "请先连接已登录的 ChatGPT 页面。", "尚未连接",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (String.IsNullOrWhiteSpace(task))
+            {
+                MessageBox.Show(this, "请先输入任务内容。", "任务为空",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, "即将把以下任务发送到当前 ChatGPT 对话：\r\n\r\n" +
+                (task.Length > 1200 ? task.Substring(0, 1200) + "\r\n...(预览截断)" : task),
+                "确认发送", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMinutes(6));
+            _taskCts = cts;
+            _sendTaskButton.Enabled = false;
+            _cancelTaskButton.Enabled = true;
+            _taskInput.Enabled = false;
+            _status.Text = "状态：正在等待 ChatGPT 回复";
+            try
+            {
+                Log("开始执行单条任务（用户已确认发送）。");
+                string reply = await page.SendAndWaitForReplyAsync(
+                    task, TimeSpan.FromMinutes(5), cts.Token);
+                if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
+
+                Log("任务回复已完成。");
+                LogPageSummary(reply);
+
+                WorkspacePathPolicy policy = new WorkspacePathPolicy(_workspace);
+                IList<FileChangeInstruction> changes =
+                    new LocalFileProtocolParser().Parse(reply, policy);
+                if (changes.Count == 0)
+                {
+                    Log("回复中未发现可识别的本地文件变更指令。");
+                    _status.Text = "状态：任务完成";
+                    return;
+                }
+
+                WorkspaceChangeApplier applier = new WorkspaceChangeApplier(_workspace, policy);
+                StringBuilder previewText = new StringBuilder();
+                previewText.AppendLine("检测到 " + changes.Count + " 项文件变更。以下内容仅为预览，尚未写入磁盘。");
+                previewText.AppendLine("只有点击“确认应用”后才会创建/替换文件。");
+                foreach (FileChangeInstruction change in changes)
+                {
+                    previewText.AppendLine();
+                    previewText.AppendLine("============================================================");
+                    previewText.AppendLine(change.Action.ToUpperInvariant() + "  " + change.RelativePath);
+                    previewText.AppendLine("============================================================");
+                    previewText.AppendLine("--- 当前文件 ---");
+                    string oldText = change.Action == "create" ? "(目标文件不存在)" :
+                        applier.ReadTextForPreview(change.RelativePath);
+                    previewText.AppendLine(TrimPreview(oldText));
+                    previewText.AppendLine("--- 生成内容 ---");
+                    previewText.AppendLine(TrimPreview(change.Content));
+                }
+
+                using (WorkspaceChangePreviewForm dialog =
+                    new WorkspaceChangePreviewForm(previewText.ToString()))
+                {
+                    if (dialog.ShowDialog(this) == DialogResult.Yes)
+                    {
+                        IList<string> backups = applier.ApplyAll(changes);
+                        Log("已按确认应用 " + changes.Count + " 项文件变更。");
+                        foreach (string backup in backups) Log("备份：" + backup);
+                        _status.Text = "状态：任务完成，文件变更已应用";
+                    }
+                    else
+                    {
+                        Log("用户取消文件变更；未写入任何目标文件。");
+                        _status.Text = "状态：任务完成，文件变更未应用";
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_closing) { Log("任务已取消。"); _status.Text = "状态：任务已取消"; }
+            }
+            catch (Exception ex)
+            {
+                if (!_closing) { Log("任务执行失败：" + ex.Message); _status.Text = "状态：任务执行失败"; }
+            }
+            finally
+            {
+                if (Object.ReferenceEquals(_taskCts, cts)) _taskCts = null;
+                cts.Dispose();
+                if (!_closing && !IsDisposed)
+                {
+                    _sendTaskButton.Enabled = true;
+                    _cancelTaskButton.Enabled = false;
+                    _taskInput.Enabled = true;
+                }
+            }
+        }
+
+        private static string TrimPreview(string value)
+        {
+            if (String.IsNullOrEmpty(value)) return String.Empty;
+            const int limit = 20000;
+            return value.Length <= limit ? value :
+                value.Substring(0, limit) + Environment.NewLine + "...(预览截断)";
+        }
+
+        private void CancelTask(object sender, EventArgs e)
+        {
+            if (_taskCts != null)
+            {
+                _taskCts.Cancel();
+                Log("已请求取消当前任务。");
+            }
+        }
+
         private void ClearLog(object sender, EventArgs e) { _log.Clear(); }
 
         private void Log(string message)
@@ -272,7 +411,7 @@ namespace LocalHarness.Windows
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
             _closing = true;
-            if (_connectCts != null) { try { _connectCts.Cancel(); } catch { } }
+            if (_connectCts != null) { try { _connectCts.Cancel(); } catch { } }\n            if (_taskCts != null) { try { _taskCts.Cancel(); } catch { } }
             CdpPage page = _page; _page = null;
             if (page != null) { try { page.Dispose(); } catch { } }
         }
