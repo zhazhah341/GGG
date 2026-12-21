@@ -72,7 +72,8 @@ namespace LocalHarness.Browser
             if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(10))
                 throw new ArgumentOutOfRangeException("timeout");
 
-            string baseline = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);\n            string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
+            string baseline = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
+            string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
             string script =
                 "(function() {" +
                 " var text = " + encoded + ";" +
@@ -119,6 +120,7 @@ namespace LocalHarness.Browser
                 string current = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
                 if (!String.IsNullOrWhiteSpace(current) &&
                     !current.StartsWith("ERROR:", StringComparison.Ordinal) &&
+                    !String.Equals(current, baseline, StringComparison.Ordinal) &&
                     !String.Equals(current, last, StringComparison.Ordinal))
                 {
                     last = current;
