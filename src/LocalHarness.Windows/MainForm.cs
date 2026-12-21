@@ -21,6 +21,9 @@ namespace LocalHarness.Windows
         private readonly RichTextBox _latestReply;
         private readonly WebView2 _replyBrowser;
         private bool _replyBrowserReady;
+        private int _replyRenderVersion;
+        private int _replyRecoveryVersion = -1;
+        private string _latestReplyHtml;
         private readonly Label _status;
         private readonly string _workspace;
         private readonly Button _edgeButton;
@@ -287,7 +290,8 @@ namespace LocalHarness.Windows
             Log("开始从页面摘要中提取最新助手回复，摘要字符数=" + summary.Length + "。");
             string latestReply = ExtractLatestAssistantReply(summary);
             Log("最新助手回复提取完成，正文字符数=" + (latestReply == null ? 0 : latestReply.Length) +
-                "，是否为空=" + String.IsNullOrWhiteSpace(latestReply) + "。");
+                "，是否为空=" + String.IsNullOrWhiteSpace(latestReply) +
+                "，正文预览=" + PreviewText(latestReply, 100) + "。");
             _latestReply.Text = latestReply;
             Log("准备调用 WebView2 Markdown 渲染。");
             RenderLatestReply(latestReply);
@@ -386,21 +390,28 @@ namespace LocalHarness.Windows
                 };
                 _replyBrowser.CoreWebView2.NavigationCompleted += async delegate(object sender2, CoreWebView2NavigationCompletedEventArgs args)
                 {
-                    Log("回复视图导航完成：IsSuccess=" + args.IsSuccess +
-                        "，WebErrorStatus=" + args.WebErrorStatus +
-                        "，Source=" + _replyBrowser.Source);
-                    if (args.IsSuccess && !_closing && !IsDisposed)
+                    if (!args.IsSuccess || _closing || IsDisposed) return;
+                    try
                     {
-                        try
+                        string domInfo = await _replyBrowser.ExecuteScriptAsync(
+                            "JSON.stringify({title:document.title,bodyLength:document.body?document.body.innerHTML.length:0,textLength:document.body?document.body.innerText.length:0,p:document.querySelectorAll('p').length,h:document.querySelectorAll('h1,h2,h3,h4').length,strong:document.querySelectorAll('strong').length,pre:document.querySelectorAll('pre').length,code:document.querySelectorAll('code').length,bodyStart:document.body?document.body.innerText.substring(0,180):''})");
+                        string expectedTitle = "LocalHarness-Reply-" + _replyRenderVersion;
+                        bool isCurrent = domInfo != null && domInfo.IndexOf(expectedTitle, StringComparison.Ordinal) >= 0;
+                        Log("回复视图导航完成：IsSuccess=True，Version=" + _replyRenderVersion +
+                            "，IsCurrent=" + isCurrent + "，DOM=" + domInfo);
+                        // NavigateToString 的旧导航可能晚于新导航触发完成事件。
+                        // 若当前 DOM 不是最新版本，重新提交最近一次 HTML，避免旧回复覆盖新回复。
+                        if (!isCurrent && _latestReplyHtml != null &&
+                            _replyRecoveryVersion != _replyRenderVersion)
                         {
-                            string domInfo = await _replyBrowser.ExecuteScriptAsync(
-                                "JSON.stringify({title:document.title,bodyLength:document.body?document.body.innerHTML.length:0,textLength:document.body?document.body.innerText.length:0,p:document.querySelectorAll('p').length,h:document.querySelectorAll('h1,h2,h3,h4').length,strong:document.querySelectorAll('strong').length,pre:document.querySelectorAll('pre').length,code:document.querySelectorAll('code').length,bodyStart:document.body?document.body.innerHTML.substring(0,180):''})");
-                            Log("回复视图加载后 DOM 诊断：" + domInfo);
+                            _replyRecoveryVersion = _replyRenderVersion;
+                            Log("检测到旧回复页面覆盖最新内容，重新加载当前版本：" + _replyRecoveryVersion);
+                            _replyBrowser.NavigateToString(_latestReplyHtml);
                         }
-                        catch (Exception ex)
-                        {
-                            Log("回复视图 DOM 诊断失败：" + ex.Message);
-                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("回复视图 DOM 诊断失败：" + ex.Message);
                     }
                 };
                 Log("WebView2 CoreWebView2 已创建，开始准备本地回复页面。");
@@ -451,8 +462,9 @@ namespace LocalHarness.Windows
             Log("Markdown 输入模式：" + (plainTextLineBreaks ? "纯文本保留换行" : "Markdown") +
                 "，原始字符数=" + (markdown == null ? 0 : markdown.Length) + "。");
             string body = Markdown.ToHtml(displayText, pipeline);
+            int renderVersion = ++_replyRenderVersion;
             string html =
-                "<!doctype html><html><head><meta charset='utf-8' />" +
+                "<!doctype html><html><head><meta charset='utf-8' /><title>LocalHarness-Reply-" + renderVersion + "</title>" +
                 "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'none';\" />" +
                 "<style>" +
                 "html,body{margin:0;padding:0;background:#f7f8fa;color:#242424;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:14px;line-height:1.68;min-height:100%;}" +
@@ -476,16 +488,27 @@ namespace LocalHarness.Windows
                 "，原文含Markdown标记=" + (markdown != null && (markdown.Contains("**") || markdown.Contains("```") || markdown.Contains("# "))) +
                 "。");
             Log("Markdown HTML 预览：" + (body.Length > 240 ? body.Substring(0, 240) : body));
+            _latestReplyHtml = html;
+            _replyRecoveryVersion = -1;
+            Log("提交回复渲染：Version=" + renderVersion +
+                "，源文本预览=" + PreviewText(markdown, 100) + "。");
             try
             {
-                _replyBrowser.NavigateToString(html);
-                Log("已调用 WebView2.NavigateToString，本次渲染请求已提交。");
+                _replyBrowser.NavigateToString(_latestReplyHtml);
+                Log("已调用 WebView2.NavigateToString，本次渲染请求已提交：Version=" + renderVersion + "。");
             }
             catch (Exception ex)
             {
                 Log("WebView2.NavigateToString 调用异常：" + ex.GetType().FullName + "：" + ex.Message);
                 throw;
             }
+        }
+
+        private static string PreviewText(string value, int limit)
+        {
+            if (String.IsNullOrEmpty(value)) return String.Empty;
+            string preview = value.Replace("\\r", " ").Replace("\\n", " ").Replace("\\t", " ");
+            return preview.Length <= limit ? preview : preview.Substring(0, limit) + "...";
         }
 
         private static bool ContainsMarkdownBlockSyntax(string text)
