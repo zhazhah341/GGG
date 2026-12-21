@@ -25,6 +25,7 @@ namespace LocalHarness.Windows
         private int _replyRenderVersion;
         private int _replyRecoveryVersion = -1;
         private string _latestReplyHtml;
+        private readonly List<RenderedCodeBlock> _renderedCodeBlocks = new List<RenderedCodeBlock>();
         private readonly Label _status;
         private readonly string _workspace;
         private readonly Button _edgeButton;
@@ -44,6 +45,12 @@ namespace LocalHarness.Windows
         private CancellationTokenSource _taskCts;
         private readonly SplitContainer _mainSplit;
         private readonly Button _toggleLogButton;
+
+        private sealed class RenderedCodeBlock
+        {
+            public string Language;
+            public string Content;
+        }
 
         public MainForm()
         {
@@ -538,6 +545,7 @@ namespace LocalHarness.Windows
                         }
                     }
                 };
+                _replyBrowser.CoreWebView2.WebMessageReceived += ReplyBrowser_WebMessageReceived;
                 _replyBrowser.CoreWebView2.NavigationCompleted += async delegate(object sender2, CoreWebView2NavigationCompletedEventArgs args)
                 {
                     if (!args.IsSuccess || _closing || IsDisposed) return;
@@ -612,10 +620,11 @@ namespace LocalHarness.Windows
             Log("Markdown 输入模式：" + (plainTextLineBreaks ? "纯文本保留换行" : "Markdown") +
                 "，原始字符数=" + (markdown == null ? 0 : markdown.Length) + "。");
             string body = Markdown.ToHtml(displayText, pipeline);
+            body = AddCodeBlockActions(body);
             int renderVersion = ++_replyRenderVersion;
             string html =
                 "<!doctype html><html><head><meta charset='utf-8' /><title>LocalHarness-Reply-" + renderVersion + "</title>" +
-                "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'none';\" />" +
+                "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none';\" />" +
                 "<style>" +
                 "html,body{margin:0;padding:0;background:#f7f8fa;color:#242424;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:14px;line-height:1.68;min-height:100%;}" +
                 "body{padding:12px;box-sizing:border-box;}" +
@@ -624,6 +633,7 @@ namespace LocalHarness.Windows
                 "ul,ol{padding-left:26px;margin:8px 0 16px;}li{padding:2px 0;}" +
                 "blockquote{margin:14px 0;padding:2px 16px;border-left:3px solid #c9cdd3;color:#555;}" +
                 "pre{white-space:pre;overflow-x:auto;background:#f5f5f5;border:1px solid #e5e5e5;border-radius:9px;padding:14px 16px;font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.55;}" +
+                ".code-actions{display:flex;gap:8px;justify-content:flex-end;margin:12px 0 0;} .code-actions button{border:1px solid #c9ced6;background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px;} .code-actions button:hover{background:#eef3ff;border-color:#7c9ce8;} .code-block{margin:14px 0 20px;} .code-block pre{margin:0;}" +
                 "code{font-family:Consolas,Monaco,monospace;background:#f2f2f2;border-radius:4px;padding:2px 4px;font-size:.92em;}pre code{background:transparent;padding:0;}" +
                 "table{border-collapse:collapse;width:100%;margin:14px 0;}th,td{border:1px solid #ddd;padding:7px 10px;text-align:left;}th{background:#f5f5f5;}" +
                 "a{color:#2563eb;text-decoration:underline;cursor:pointer;}a:hover{color:#1d4ed8;text-decoration:underline;}hr{border:0;border-top:1px solid #ddd;margin:22px 0;}" +
@@ -868,6 +878,118 @@ namespace LocalHarness.Windows
                     _refreshButton.Enabled = _page != null;
                     _disconnectButton.Enabled = _page != null;
                 }
+            }
+        }
+
+
+        private string AddCodeBlockActions(string html)
+        {
+            _renderedCodeBlocks.Clear();
+            Regex codeRx = new Regex(@"<pre><code(?: class=""language-([^""]*)"")?>(.*?)</code></pre>",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            MatchCollection matches = codeRx.Matches(html ?? String.Empty);
+            StringBuilder output = new StringBuilder();
+            int last = 0;
+            for (int i = 0; i < matches.Count; i++)
+            {
+                Match match = matches[i];
+                output.Append(html.Substring(last, match.Index - last));
+                string language = match.Groups[1].Value;
+                string content = System.Net.WebUtility.HtmlDecode(match.Groups[2].Value);
+                _renderedCodeBlocks.Add(new RenderedCodeBlock { Language = language, Content = content });
+                output.Append("<section class='code-block'><div class='code-actions'>");
+                output.Append("<button type='button' onclick=\"window.chrome.webview.postMessage('save|" + i + "')\">保存到本地</button>");
+                output.Append("<button type='button' onclick=\"window.chrome.webview.postMessage('diff|" + i + "')\">Diff / 合并本地文件</button>");
+                output.Append("</div>");
+                output.Append(match.Value);
+                output.Append("</section>");
+                last = match.Index + match.Length;
+            }
+            if (matches.Count == 0) return html;
+            output.Append(html.Substring(last));
+            Log("已为 " + matches.Count + " 个代码块添加“保存到本地”和“Diff / 合并”按钮。");
+            return output.ToString();
+        }
+
+        private void ReplyBrowser_WebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            string message = e.TryGetWebMessageAsString();
+            string[] parts = (message ?? String.Empty).Split('|');
+            int index;
+            if (parts.Length != 2 || !Int32.TryParse(parts[1], out index) ||
+                index < 0 || index >= _renderedCodeBlocks.Count)
+            {
+                Log("忽略无效的代码块操作消息。");
+                return;
+            }
+            RenderedCodeBlock block = _renderedCodeBlocks[index];
+            if (parts[0] == "save") SaveRenderedCodeBlock(block);
+            else if (parts[0] == "diff") DiffRenderedCodeBlock(block);
+        }
+
+        private void SaveRenderedCodeBlock(RenderedCodeBlock block)
+        {
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "保存回复中的代码块";
+                dialog.InitialDirectory = _workspace;
+                dialog.FileName = "snippet" + GuessExtension(block.Language);
+                dialog.Filter = "所有文件 (*.*)|*.*";
+                dialog.OverwritePrompt = true;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                string target = dialog.FileName;
+                if (File.Exists(target))
+                {
+                    if (MessageBox.Show(this, "目标文件已存在。是否打开 Diff / 合并窗口？\r\n\r\n" + target,
+                        "文件已存在", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    MergeCodeBlockIntoFile(block, target);
+                    return;
+                }
+                File.WriteAllText(target, block.Content, new UTF8Encoding(true));
+                Log("代码块已保存：" + target);
+            }
+        }
+
+        private void DiffRenderedCodeBlock(RenderedCodeBlock block)
+        {
+            using (OpenFileDialog dialog = new OpenFileDialog())
+            {
+                dialog.Title = "选择要与回复代码块比较/合并的本地文件";
+                dialog.InitialDirectory = _workspace;
+                dialog.Filter = "所有文件 (*.*)|*.*";
+                dialog.CheckFileExists = true;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                MergeCodeBlockIntoFile(block, dialog.FileName);
+            }
+        }
+
+        private void MergeCodeBlockIntoFile(RenderedCodeBlock block, string target)
+        {
+            try
+            {
+                string local = File.ReadAllText(target, Encoding.UTF8);
+                using (DiffMergeForm merge = new DiffMergeForm(target, local, block.Content))
+                {
+                    if (merge.ShowDialog(this) != DialogResult.OK)
+                    {
+                        Log("已取消代码块合并，未修改文件：" + target);
+                        return;
+                    }
+                    string directory = Path.GetDirectoryName(target);
+                    string backupDirectory = Path.Combine(directory, ".localharness-backups");
+                    Directory.CreateDirectory(backupDirectory);
+                    string backup = Path.Combine(backupDirectory,
+                        Path.GetFileName(target) + "." + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".bak");
+                    File.Copy(target, backup, false);
+                    File.WriteAllText(target, merge.MergedContent, new UTF8Encoding(true));
+                    Log("代码块合并已保存：" + target + "；原文件备份：" + backup);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("代码块 Diff / 合并失败：" + ex.Message);
+                MessageBox.Show(this, "无法完成 Diff / 合并：\r\n" + ex.Message, "操作失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
