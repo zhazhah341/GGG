@@ -26,7 +26,10 @@ namespace LocalHarness.Windows
         private bool _closing;
         private const int MaxLogChars = 1000000;
         private const int PreviewChars = 1000000;
-        private readonly TextBox _taskInput;\n        private readonly Button _sendTaskButton;\n        private readonly Button _cancelTaskButton;\n        private CancellationTokenSource _taskCts;
+        private readonly TextBox _taskInput;
+        private readonly Button _sendTaskButton;
+        private readonly Button _cancelTaskButton;
+        private CancellationTokenSource _taskCts;
 
         public MainForm()
         {
