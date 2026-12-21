@@ -36,6 +36,15 @@ namespace LocalHarness.Browser
             string content = await ReadConversationTranscriptAsync(
                 token).ConfigureAwait(false);
 
+            // 页面 DOM 结构可能随 ChatGPT 更新；完整会话选择器不可用时，
+            // 回退到已有的最新助手回复提取器，并在结果中明确标识。
+            if (String.IsNullOrWhiteSpace(content) ||
+                content.StartsWith("ERROR:", StringComparison.Ordinal))
+            {
+                string fallback = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
+                content = "完整会话提取不可用，已回退到最新助手回复。\r\n" + fallback;
+            }
+
             if (String.IsNullOrWhiteSpace(content))
             {
                 content =
