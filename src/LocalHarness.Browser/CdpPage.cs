@@ -72,7 +72,7 @@ namespace LocalHarness.Browser
             if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(10))
                 throw new ArgumentOutOfRangeException("timeout");
 
-            string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
+            string baseline = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);\n            string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
             string script =
                 "(function() {" +
                 " var text = " + encoded + ";" +
