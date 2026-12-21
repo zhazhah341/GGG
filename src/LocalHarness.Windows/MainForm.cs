@@ -222,6 +222,8 @@ namespace LocalHarness.Windows
             _connectButton.Enabled = false;
             _refreshButton.Enabled = false;
             _disconnectButton.Enabled = false;
+            _sendTaskButton.Enabled = false;
+            _selectedConversationUrl = null;
             CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             _connectCts = cts;
             CdpPage previous = _page;
@@ -339,6 +341,10 @@ namespace LocalHarness.Windows
                         CdpTarget selected = targets[list.SelectedIndex];
                         CdpPage previous = _page;
                         _page = null;
+                        _selectedConversationUrl = null;
+                        _refreshButton.Enabled = false;
+                        _disconnectButton.Enabled = false;
+                        _sendTaskButton.Enabled = false;
                         if (previous != null) previous.Dispose();
 
                         Log("用户选择 ChatGPT 对话：" + selected.Title + " | " + selected.Url);
@@ -363,6 +369,13 @@ namespace LocalHarness.Windows
                     if (!_closing)
                     {
                         Log("选择 ChatGPT 对话失败：" + ex.Message);
+                        if (_page == null)
+                        {
+                            _selectedConversationUrl = null;
+                            _refreshButton.Enabled = false;
+                            _disconnectButton.Enabled = false;
+                            _sendTaskButton.Enabled = false;
+                        }
                         _status.Text = "状态：选择对话失败";
                     }
                 }
