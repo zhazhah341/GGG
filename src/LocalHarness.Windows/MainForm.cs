@@ -7,6 +7,9 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Text;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Web.WebView2.Core;
+using Markdig;
 using LocalHarness.Tools;
 using LocalHarness.Browser;
 
@@ -16,6 +19,8 @@ namespace LocalHarness.Windows
     {
         private readonly TextBox _log;
         private readonly RichTextBox _latestReply;
+        private readonly WebView2 _replyBrowser;
+        private bool _replyBrowserReady;
         private readonly Label _status;
         private readonly string _workspace;
         private readonly Button _edgeButton;
@@ -119,6 +124,11 @@ namespace LocalHarness.Windows
             _latestReply.DetectUrls = true;
             _latestReply.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
             _latestReply.BackColor = System.Drawing.SystemColors.Window;
+            _latestReply.Visible = false;
+
+            _replyBrowser = new WebView2();
+            _replyBrowser.Dock = DockStyle.Fill;
+            latestGroup.Controls.Add(_replyBrowser);
             latestGroup.Controls.Add(_latestReply);
 
             Controls.Add(_log);
@@ -127,6 +137,7 @@ namespace LocalHarness.Windows
             Controls.Add(_status);
             Controls.Add(bar);
             FormClosing += MainForm_FormClosing;
+            Load += MainForm_Load;
 
             Log("Local Harness 已启动。");
             Log("Workspace: " + _workspace);
@@ -260,6 +271,7 @@ namespace LocalHarness.Windows
 
             string latestReply = ExtractLatestAssistantReply(summary);
             _latestReply.Text = latestReply;
+            RenderLatestReply(latestReply);
             Log("页面内容提取完成。");
             Log("提取统计：字符数=" + summary.Length +
                 "，行数=" + summary.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None).Length +
@@ -297,6 +309,66 @@ namespace LocalHarness.Windows
             {
                 Log("保存页面内容失败：" + ex.Message);
             }
+        }
+
+        private async void MainForm_Load(object sender, EventArgs e)
+        {
+            try
+            {
+                await _replyBrowser.EnsureCoreWebView2Async();
+                if (_closing || IsDisposed) return;
+                _replyBrowser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+                _replyBrowser.CoreWebView2.Settings.AreDevToolsEnabled = false;
+                _replyBrowser.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                _replyBrowser.CoreWebView2.NavigationStarting += delegate(object sender2, CoreWebView2NavigationStartingEventArgs args)
+                {
+                    // 回复内容中的链接不允许让嵌入视图跳转到外部站点。
+                    if (!String.IsNullOrEmpty(args.Uri) &&
+                        !args.Uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase))
+                        args.Cancel = true;
+                };
+                _replyBrowserReady = true;
+                _replyBrowser.Visible = true;
+                _latestReply.Visible = false;
+                RenderLatestReply(_latestReply.Text);
+                Log("网页样式回复视图已就绪（本地 Markdown 渲染，不加载外部脚本）。");
+            }
+            catch (Exception ex)
+            {
+                _replyBrowserReady = false;
+                _replyBrowser.Visible = false;
+                _latestReply.Visible = true;
+                Log("WebView2 初始化失败，已切换到文本显示。请安装 Microsoft Edge WebView2 Runtime。详情：" + ex.Message);
+            }
+        }
+
+        private void RenderLatestReply(string markdown)
+        {
+            if (!_replyBrowserReady || _replyBrowser == null ||
+                _replyBrowser.CoreWebView2 == null || _closing || IsDisposed)
+                return;
+
+            MarkdownPipeline pipeline = new MarkdownPipelineBuilder()
+                .DisableHtml()
+                .UseAdvancedExtensions()
+                .Build();
+            string body = Markdown.ToHtml(markdown ?? String.Empty, pipeline);
+            string html =
+                "<!doctype html><html><head><meta charset='utf-8' />" +
+                "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'none';\" />" +
+                "<style>" +
+                "html,body{margin:0;padding:0;background:#fff;color:#242424;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:14px;line-height:1.68;}" +
+                "body{padding:20px 24px;}" +
+                ".message{max-width:900px;margin:0 auto;overflow-wrap:anywhere;}" +
+                "p{margin:0 0 14px;}h1,h2,h3,h4{line-height:1.35;margin:22px 0 12px;font-weight:650;}" +
+                "ul,ol{padding-left:26px;margin:8px 0 16px;}li{padding:2px 0;}" +
+                "blockquote{margin:14px 0;padding:2px 16px;border-left:3px solid #c9cdd3;color:#555;}" +
+                "pre{white-space:pre;overflow-x:auto;background:#f5f5f5;border:1px solid #e5e5e5;border-radius:9px;padding:14px 16px;font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.55;}" +
+                "code{font-family:Consolas,Monaco,monospace;background:#f2f2f2;border-radius:4px;padding:2px 4px;font-size:.92em;}pre code{background:transparent;padding:0;}" +
+                "table{border-collapse:collapse;width:100%;margin:14px 0;}th,td{border:1px solid #ddd;padding:7px 10px;text-align:left;}th{background:#f5f5f5;}" +
+                "a{color:#2563eb;text-decoration:none;pointer-events:none;}hr{border:0;border-top:1px solid #ddd;margin:22px 0;}" +
+                "</style></head><body><main class='message'>" + body + "</main></body></html>";
+            _replyBrowser.NavigateToString(html);
         }
 
         private static string ExtractLatestAssistantReply(string content)
