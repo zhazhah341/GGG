@@ -128,7 +128,7 @@ namespace LocalHarness.Windows
             bottom.Controls.Add(taskLabel);
 
             GroupBox latestGroup = new GroupBox();
-            latestGroup.Text = "最新一条助手回复";
+            latestGroup.Text = "当前对话消息（按顺序显示）";
             latestGroup.Dock = DockStyle.Fill;
             latestGroup.Padding = new Padding(8);
 
@@ -446,12 +446,26 @@ namespace LocalHarness.Windows
 
             Log("开始从页面摘要中提取最新助手回复，摘要字符数=" + summary.Length + "。");
             string latestReply = ExtractLatestAssistantReply(summary);
+            string conversationMarkdown = ExtractConversationForRendering(summary);
             Log("最新助手回复提取完成，正文字符数=" + (latestReply == null ? 0 : latestReply.Length) +
                 "，是否为空=" + String.IsNullOrWhiteSpace(latestReply) +
                 "，正文预览=" + PreviewText(latestReply, 100) + "。");
-            _latestReply.Text = latestReply;
-            Log("准备调用 WebView2 Markdown 渲染。");
-            RenderLatestReply(latestReply);
+            if (!String.IsNullOrWhiteSpace(conversationMarkdown))
+            {
+                _latestReply.Text = conversationMarkdown;
+                Log("多消息渲染：已识别并准备显示 " +
+                    Regex.Matches(conversationMarkdown, @"(?m)^### (用户消息|助手回复) #").Count +
+                    " 条消息。");
+                Log("准备调用 WebView2 Markdown 渲染完整对话。");
+                RenderLatestReply(conversationMarkdown);
+            }
+            else
+            {
+                _latestReply.Text = latestReply;
+                Log("未识别到完整会话消息边界，回退显示最新助手回复。");
+                Log("准备调用 WebView2 Markdown 渲染。");
+                RenderLatestReply(latestReply);
+            }
             Log("页面内容提取完成。");
             Log("提取统计：字符数=" + summary.Length +
                 "，行数=" + summary.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None).Length +
@@ -702,6 +716,43 @@ namespace LocalHarness.Windows
             return count;
         }
 
+        private static string ExtractConversationForRendering(string content)
+        {
+            if (String.IsNullOrWhiteSpace(content)) return String.Empty;
+
+            // Transcript headers are emitted by CdpPage in DOM order:
+            // [1] 用户（user，123 字符）
+            Regex header = new Regex(
+                @"(?m)^\[(?<number>\d+)\] (?<role>助手|用户)（(?<kind>assistant|user)，\d+ 字符）\r?\n");
+            MatchCollection matches = header.Matches(content);
+            if (matches.Count == 0) return String.Empty;
+
+            StringBuilder rendered = new StringBuilder();
+            for (int i = 0; i < matches.Count; i++)
+            {
+                Match current = matches[i];
+                int bodyStart = current.Index + current.Length;
+                int bodyEnd = i + 1 < matches.Count ? matches[i + 1].Index : content.Length;
+                string body = content.Substring(bodyStart, bodyEnd - bodyStart);
+
+                // Remove the transcript separator between adjacent messages, not content inside a message.
+                body = Regex.Replace(body, @"\r?\n\r?\n={20,}\r?\n\r?\n\s*$", String.Empty);
+                body = body.Trim('\r', '\n', ' ');
+                if (String.IsNullOrWhiteSpace(body)) continue;
+
+                if (rendered.Length > 0)
+                    rendered.AppendLine().AppendLine("---").AppendLine();
+
+                string role = current.Groups["role"].Value;
+                string label = role == "助手" ? "助手回复" : "用户消息";
+                rendered.Append("### ").Append(label).Append(" #")
+                    .Append(current.Groups["number"].Value).AppendLine().AppendLine();
+                rendered.AppendLine(body);
+            }
+
+            return rendered.ToString().Trim();
+        }
+
         private static string ExtractLatestAssistantReply(string content)
         {
             if (String.IsNullOrEmpty(content)) return String.Empty;
@@ -794,7 +845,11 @@ namespace LocalHarness.Windows
                     _taskInput.Clear();
                 Log("任务回复已完成，任务输入框已清空。");
                 try { _selectedConversationUrl = await page.ReadCurrentUrlAsync(cts.Token); } catch { }
-                LogPageSummary(reply);
+                // 等待到本任务的新回复后，重新读取当前对话完整消息列表用于多消息渲染。
+                // 文件协议仍只解析本次任务返回的 reply，避免误处理历史消息中的旧指令。
+                string conversationSummary = await page.ReadPageSummaryAsync(cts.Token);
+                if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
+                LogPageSummary(conversationSummary);
 
                 WorkspacePathPolicy policy = new WorkspacePathPolicy(_workspace);
                 IList<FileChangeInstruction> changes =
