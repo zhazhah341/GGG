@@ -41,8 +41,12 @@ namespace LocalHarness.Browser
             if (String.IsNullOrWhiteSpace(content) ||
                 content.StartsWith("ERROR:", StringComparison.Ordinal))
             {
+                string extractionError = String.IsNullOrWhiteSpace(content)
+                    ? "未返回内容"
+                    : content;
                 string fallback = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
-                content = "完整会话提取不可用，已回退到最新助手回复。\r\n" + fallback;
+                content = "完整会话提取不可用（原因：" + extractionError +
+                    "），已回退到最新助手回复。\r\n" + fallback;
             }
 
             if (String.IsNullOrWhiteSpace(content))
