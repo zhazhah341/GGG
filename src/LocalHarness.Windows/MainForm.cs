@@ -139,9 +139,6 @@ namespace LocalHarness.Windows
             _mainSplit.Orientation = Orientation.Horizontal;
             _mainSplit.FixedPanel = FixedPanel.Panel1;
             _mainSplit.SplitterWidth = 6;
-            _mainSplit.Panel1MinSize = 100;
-            _mainSplit.Panel2MinSize = 80;
-            _mainSplit.SplitterDistance = 245;
             _mainSplit.Panel1.Controls.Add(latestGroup);
             _mainSplit.Panel2.Controls.Add(_log);
 
@@ -155,6 +152,18 @@ namespace LocalHarness.Windows
             Controls.Add(bar);
             FormClosing += MainForm_FormClosing;
             Load += MainForm_Load;
+            Shown += delegate
+            {
+                // 窗口首次显示后再设置面板约束，避免在 SplitContainer 尚未布局时
+                // 因默认尺寸过小而触发 SplitterDistance/MinSize 越界异常。
+                int available = _mainSplit.Height - _mainSplit.SplitterWidth;
+                if (available >= 180)
+                {
+                    _mainSplit.Panel1MinSize = 100;
+                    _mainSplit.Panel2MinSize = 80;
+                    _mainSplit.SplitterDistance = Math.Min(245, available - 80);
+                }
+            };
 
             Log("Local Harness 已启动。");
             Log("Workspace: " + _workspace);
