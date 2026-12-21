@@ -234,113 +234,41 @@ namespace LocalHarness.Browser
         {
             return
                 "(function() {" +
-
-                "  var main = document.querySelector('main');" +
-                "  if (!main) return 'ERROR: MAIN_NOT_FOUND';" +
-
-                "  var users = main.querySelectorAll('.bg-user-message');" +
-                "  if (!users.length) return 'ERROR: USER_MESSAGE_NOT_FOUND';" +
-
-                "  var user = users[users.length - 1];" +
-
-                "  if (!user || !user.parentElement) {" +
-                "    return 'ERROR: INVALID_USER_NODE';" +
+                " var main=document.querySelector('main');" +
+                " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
+                " var nodes=Array.prototype.slice.call(main.querySelectorAll('[data-message-author-role=\"assistant\"]'));" +
+                " if(!nodes.length) {" +
+                "  var turns=main.querySelectorAll('[data-testid^=\"conversation-turn-\"]');" +
+                "  for(var i=0;i<turns.length;i++) {" +
+                "   var role=turns[i].getAttribute('data-message-author-role')||'';" +
+                "   var nested=turns[i].querySelector('[data-message-author-role=\"assistant\"]');" +
+                "   if(role==='assistant') nodes.push(turns[i]); else if(nested) nodes.push(nested);" +
                 "  }" +
-
-                "  function isVisible(el) {" +
-                "    if (!el) return false;" +
-                "    var style = window.getComputedStyle(el);" +
-                "    if (style.display === 'none') return false;" +
-                "    if (style.visibility === 'hidden') return false;" +
-                "    if (Number(style.opacity) === 0) return false;" +
-                "    return true;" +
-                "  }" +
-
-                "  function findComposer() {" +
-                "    var selectors = [" +
-                "      'main [contenteditable=\"true\"]'," +
-                "      'main [role=\"textbox\"]'," +
-                "      'main textarea'" +
-                "    ];" +
-
-                "    for (var i = 0; i < selectors.length; i++) {" +
-                "      var nodes = main.querySelectorAll(selectors[i]);" +
-                "      for (var j = nodes.length - 1; j >= 0; j--) {" +
-                "        var node = nodes[j];" +
-                "        if (!isVisible(node)) continue;" +
-                "        if (node.closest('.bg-user-message')) continue;" +
-                "        return node;" +
-                "      }" +
-                "    }" +
-                "    return null;" +
-                "  }" +
-
-                "  var composer = findComposer();" +
-
-                "  var range = document.createRange();" +
-                "  range.setStartAfter(user);" +
-
-                "  if (composer && user.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING) {" +
-                "    range.setEndBefore(composer);" +
-                "  } else {" +
-                "    range.setEndAfter(main.lastChild);" +
-                "  }" +
-
-                "  var fragment = range.cloneContents();" +
-                "  var container = document.createElement('div');" +
-                "  container.appendChild(fragment);" +
-
-                "  var removeSelectors = [" +
-                "    'button'," +
-                "    'svg'," +
-                "    'textarea'," +
-                "    'input'," +
-                "    '[contenteditable=\"true\"]'," +
-                "    '[role=\"textbox\"]'," +
-                "    '[aria-hidden=\"true\"]'," +
-                "    'script'," +
-                "    'style'" +
-                "  ];" +
-
-                "  removeSelectors.forEach(function(selector) {" +
-                "    container.querySelectorAll(selector).forEach(function(el) {" +
-                "      el.remove();" +
-                "    });" +
-                "  });" +
-
-                "  function getLanguage(code) {" +
-                "    var node = code;" +
-                "    while (node && node !== container) {" +
-                "      var cls = String(node.className || '');" +
-                "      var match = cls.match(/language-([a-zA-Z0-9_+#.-]+)/);" +
-                "      if (match) return match[1];" +
-                "      node = node.parentElement;" +
-                "    }" +
-                "    return '';" +
-                "  }" +
-
-                "  container.querySelectorAll('pre').forEach(function(pre) {" +
-                "    var code = pre.querySelector('code');" +
-                "    var source = code ? code.textContent : pre.textContent;" +
-                "    var language = code ? getLanguage(code) : '';" +
-                "    var fence = document.createTextNode(" +
-                "      '\\n```' + language + '\\n' +" +
-                "      source.replace(/\\s+$/, '') +" +
-                "      '\\n```\\n');" +
-                "    pre.parentNode.replaceChild(fence, pre);" +
-                "  });" +
-
-                "  var text = container.innerText || container.textContent || '';" +
-
-                "  text = text.replace(/\\u00a0/g, ' ');" +
-                "  text = text.replace(/[ \\t]+\\n/g, '\\n');" +
-                "  text = text.replace(/\\n{3,}/g, '\\n\\n');" +
-                "  text = text.trim();" +
-
-                "  if (!text) return 'ERROR: EMPTY_ASSISTANT_CONTENT';" +
-
-                "  return text;" +
-
+                " }" +
+                " if(!nodes.length) return 'ERROR: ASSISTANT_MESSAGE_NOT_FOUND (main children='+main.children.length+', turns='+main.querySelectorAll('[data-testid^=\"conversation-turn-\"]').length+')';" +
+                " var box=nodes[nodes.length-1].cloneNode(true);" +
+                " box.querySelectorAll('button,svg,textarea,input,[contenteditable=\"true\"],[role=\"textbox\"],[aria-hidden=\"true\"],script,style').forEach(function(e){e.remove();});" +
+                " function md(node) {" +
+                "  if(node.nodeType===3) return node.nodeValue.replace(/\u00a0/g,' ');" +
+                "  if(node.nodeType!==1) return '';" +
+                "  var tag=node.tagName.toLowerCase();" +
+                "  if(tag==='br') return '\\n';" +
+                "  if(tag==='pre') {var code=node.querySelector('code');var src=code?code.textContent:node.textContent;var cls=code?String(code.className||''):'';var m=cls.match(/language-([a-zA-Z0-9_+#.-]+)/);var tick=String.fromCharCode(96).repeat(3);return '\\n\\n'+tick+(m?m[1]:'')+'\\n'+src.replace(/\\s+$/,'')+'\\n'+tick+'\\n\\n';}" +
+                "  var inner=''; for(var j=0;j<node.childNodes.length;j++) inner+=md(node.childNodes[j]);" +
+                "  if(/^h[1-6]$/.test(tag)) return '\\n\\n'+ '#'.repeat(Number(tag.substring(1)))+' '+inner.trim()+'\\n\\n';" +
+                "  if(tag==='strong'||tag==='b') return '**'+inner+'**';" +
+                "  if(tag==='em'||tag==='i') return '*'+inner+'*';" +
+                "  if(tag==='code') return String.fromCharCode(96)+inner.replace(/\\n/g,' ')+String.fromCharCode(96);" +
+                "  if(tag==='p'||tag==='div') return inner.trim()?'\\n\\n'+inner.trim()+'\\n\\n':inner;" +
+                "  if(tag==='li') return '\\n- '+inner.trim();" +
+                "  if(tag==='ul'||tag==='ol') return '\\n'+inner+'\\n';" +
+                "  if(tag==='blockquote') return '\\n\\n'+inner.trim().split('\\n').map(function(x){return '> '+x;}).join('\\n')+'\\n\\n';" +
+                "  if(tag==='a') {var href=node.getAttribute('href');return href?'['+inner+']('+href+')':inner;}" +
+                "  return inner;" +
+                " }" +
+                " var text=md(box).replace(/\\u00a0/g,' ').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();" +
+                " if(!text) return 'ERROR: EMPTY_ASSISTANT_CONTENT';" +
+                " return text;" +
                 "})()";
         }
 
