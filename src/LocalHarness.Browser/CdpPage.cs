@@ -33,7 +33,7 @@ namespace LocalHarness.Browser
             string url = await EvaluateAsync(
                 "location.href", token).ConfigureAwait(false);
 
-            string content = await ReadLatestAssistantReplyAsync(
+            string content = await ReadConversationTranscriptAsync(
                 token).ConfigureAwait(false);
 
             if (String.IsNullOrWhiteSpace(content))
@@ -43,7 +43,7 @@ namespace LocalHarness.Browser
                     "请确认当前对话已经生成助手回答。";
             }
 
-            const int maxContentChars = 200000;
+            const int maxContentChars = 500000;
 
             if (content.Length > maxContentChars)
             {
@@ -55,6 +55,47 @@ namespace LocalHarness.Browser
                 + "URL: " + url + "\r\n\r\n"
                 + "最新助手回复：\r\n"
                 + content;
+        }
+
+        /// <summary>
+        /// 提取当前对话中 DOM 可见的用户与助手消息，保留代码块并附带角色和序号。
+        /// 不读取隐藏状态、Cookie 或网络请求内容。
+        /// </summary>
+        public async Task<string> ReadConversationTranscriptAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return await EvaluateAsync(BuildConversationTranscriptScript(), token).ConfigureAwait(false);
+        }
+
+        private static string BuildConversationTranscriptScript()
+        {
+            return
+                "(function() {" +
+                " var main=document.querySelector('main');" +
+                " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
+                " var nodes=main.querySelectorAll('[data-message-author-role=\"user\"],[data-message-author-role=\"assistant\"]');" +
+                " if(!nodes.length) return 'ERROR: MESSAGE_NODES_NOT_FOUND';" +
+                " function clean(node) {" +
+                "  var box=node.cloneNode(true);" +
+                "  box.querySelectorAll('button,svg,textarea,input,[contenteditable=\"true\"],[role=\"textbox\"],[aria-hidden=\"true\"],script,style').forEach(function(e){e.remove();});" +
+                "  box.querySelectorAll('pre').forEach(function(pre){" +
+                "   var code=pre.querySelector('code'); var source=code?code.textContent:pre.textContent;" +
+                "   var lang=''; var n=code;" +
+                "   while(n && n!==box){var m=String(n.className||'').match(/language-([a-zA-Z0-9_+#.-]+)/);if(m){lang=m[1];break;}n=n.parentElement;}" +
+                "   pre.parentNode.replaceChild(document.createTextNode('\\n[CODE '+lang+']\\n'+source.replace(/\\s+$/,'')+'\\n[/CODE]\\n'),pre);" +
+                "  });" +
+                "  return (box.innerText||box.textContent||'').replace(/\\u00a0/g,' ').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();" +
+                " }" +
+                " var out=[]; var count=0; var total=0;" +
+                " for(var i=0;i<nodes.length;i++){" +
+                "  var role=nodes[i].getAttribute('data-message-author-role')||'unknown';" +
+                "  var body=clean(nodes[i]); if(!body) continue;" +
+                "  count++; total+=body.length;" +
+                "  out.push('['+count+'] '+(role==='assistant'?'助手':'用户')+'（'+role+'，'+body.length+' 字符）\\n'+body);" +
+                " }" +
+                " if(!out.length) return 'ERROR: EMPTY_CONVERSATION';" +
+                " return '消息数：'+count+'\\n提取字符数：'+total+'\\n\\n'+out.join('\\n\\n'+'='.repeat(72)+'\\n\\n');" +
+                "})()";
         }
 
         /// <summary>
