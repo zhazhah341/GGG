@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
@@ -790,12 +791,28 @@ namespace LocalHarness.Windows
                     new LocalFileProtocolParser().Parse(reply, policy);
                 if (changes.Count == 0)
                 {
-                    Log("回复中未发现可识别的本地文件变更指令。");
-                    _status.Text = "状态：任务完成";
+                    int savedBlocks = SaveEmbeddedCodeBlocks(reply);
+                    if (savedBlocks == 0) Log("回复中未发现可识别的本地文件变更指令或代码块。");
+                    _status.Text = savedBlocks > 0 ? "状态：代码块保存处理完成" : "状态：任务完成";
                     return;
                 }
 
                 WorkspaceChangeApplier applier = new WorkspaceChangeApplier(_workspace, policy);
+                foreach (FileChangeInstruction change in changes)
+                {
+                    if (change.Action != "replace") continue;
+                    string local = applier.ReadTextForPreview(change.RelativePath);
+                    using (DiffMergeForm merge = new DiffMergeForm(change.RelativePath, local, change.Content))
+                    {
+                        if (merge.ShowDialog(this) != DialogResult.OK)
+                        {
+                            Log("用户取消文件合并；本批次未写入。");
+                            _status.Text = "状态：文件合并已取消";
+                            return;
+                        }
+                        change.Content = merge.MergedContent;
+                    }
+                }
                 StringBuilder previewText = new StringBuilder();
                 previewText.AppendLine("检测到 " + changes.Count + " 项文件变更。以下内容仅为预览，尚未写入磁盘。");
                 previewText.AppendLine("只有点击“确认应用”后才会创建/替换文件。");
@@ -851,6 +868,85 @@ namespace LocalHarness.Windows
                     _refreshButton.Enabled = _page != null;
                     _disconnectButton.Enabled = _page != null;
                 }
+            }
+        }
+
+        private int SaveEmbeddedCodeBlocks(string reply)
+        {
+            Regex rx = new Regex(@"(?m)^\x60{3}(?<info>[^\r\n]*)\r?\n(?<content>.*?)\r?\n\x60{3}[ \t]*$", RegexOptions.Singleline);
+            MatchCollection matches = rx.Matches(reply ?? String.Empty);
+            int saved = 0;
+            foreach (Match match in matches)
+            {
+                string info = match.Groups["info"].Value.Trim();
+                string content = match.Groups["content"].Value;
+                string relative = null;
+                Match pm = Regex.Match(info, @"(?:^|\s)(?:path|file|filename)=(?:""(?<p>[^""]+)""|'(?<p>[^']+)'|(?<p>[^\s]+))", RegexOptions.IgnoreCase);
+                if (pm.Success) relative = pm.Groups["p"].Value.Trim();
+                string target = null;
+                if (!String.IsNullOrWhiteSpace(relative))
+                {
+                    try { target = new WorkspacePathPolicy(_workspace).Resolve(relative); }
+                    catch (Exception ex) { Log("代码块路径无效，请手动选择：" + ex.Message); }
+                }
+                if (String.IsNullOrWhiteSpace(target))
+                {
+                    using (SaveFileDialog dlg = new SaveFileDialog())
+                    {
+                        dlg.Title = "保存网页回复中的代码块";
+                        dlg.InitialDirectory = _workspace;
+                        dlg.FileName = "snippet" + GuessExtension(info);
+                        dlg.Filter = "所有文件 (*.*)|*.*";
+                        dlg.OverwritePrompt = false;
+                        if (dlg.ShowDialog(this) != DialogResult.OK) continue;
+                        target = dlg.FileName;
+                    }
+                }
+                string dir = Path.GetDirectoryName(target);
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                if (File.Exists(target))
+                {
+                    string local = File.ReadAllText(target, Encoding.UTF8);
+                    using (DiffMergeForm merge = new DiffMergeForm(target, local, content))
+                    {
+                        if (merge.ShowDialog(this) != DialogResult.OK) { Log("已跳过：" + target); continue; }
+                        string backupDir = Path.Combine(dir, ".localharness-backups");
+                        Directory.CreateDirectory(backupDir);
+                        string backup = Path.Combine(backupDir, Path.GetFileName(target) + "." + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".bak");
+                        File.Copy(target, backup, false);
+                        File.WriteAllText(target, merge.MergedContent, new UTF8Encoding(true));
+                        Log("已合并保存：" + target + "；备份：" + backup);
+                    }
+                }
+                else
+                {
+                    File.WriteAllText(target, content, new UTF8Encoding(true));
+                    Log("已保存新代码文件：" + target);
+                }
+                saved++;
+            }
+            return saved;
+        }
+
+        private static string GuessExtension(string info)
+        {
+            string[] tokens = (info ?? String.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string language = tokens.Length == 0 ? String.Empty : tokens[0].ToLowerInvariant();
+            switch (language)
+            {
+                case "cs": case "csharp": case "c#": return ".cs";
+                case "js": case "javascript": return ".js";
+                case "ts": case "typescript": return ".ts";
+                case "py": case "python": return ".py";
+                case "html": return ".html";
+                case "css": return ".css";
+                case "json": return ".json";
+                case "xml": return ".xml";
+                case "sql": return ".sql";
+                case "ps": case "powershell": return ".ps1";
+                case "sh": case "bash": return ".sh";
+                case "yaml": case "yml": return ".yml";
+                default: return ".txt";
             }
         }
 
