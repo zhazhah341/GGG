@@ -152,6 +152,7 @@ namespace LocalHarness.Browser
             if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromMinutes(10))
                 throw new ArgumentOutOfRangeException("timeout");
 
+            string startingUrl = await ReadCurrentUrlAsync(token).ConfigureAwait(false);
             string baseline = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
             string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
             string script =
@@ -215,6 +216,10 @@ namespace LocalHarness.Browser
             while (DateTime.UtcNow < deadline)
             {
                 token.ThrowIfCancellationRequested();
+                string observedUrl = await ReadCurrentUrlAsync(token).ConfigureAwait(false);
+                if (!String.Equals(startingUrl, observedUrl, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException(
+                        "CHATGPT_CONVERSATION_CHANGED_DURING_TASK: 已停止等待，避免把其他对话的回复当成本任务结果。");
                 string current = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
                 if (!String.IsNullOrWhiteSpace(current) &&
                     !current.StartsWith("ERROR:", StringComparison.Ordinal) &&
