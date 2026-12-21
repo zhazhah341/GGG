@@ -51,7 +51,7 @@ namespace LocalHarness.Windows
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
             bar.Dock = DockStyle.Top;
-            bar.Height = 150;
+            bar.Height = 48;
             bar.Padding = new Padding(8, 7, 8, 4);
             bar.WrapContents = true;
             bar.Controls.Add(MakeButton("检查工作区", CheckWorkspace));
@@ -59,26 +59,16 @@ namespace LocalHarness.Windows
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
-            Label taskLabel = new Label();
-            taskLabel.Text = "任务内容（点击发送后才会提交）：";
-            taskLabel.AutoSize = true;
-            taskLabel.Margin = new Padding(5, 10, 5, 3);
-            bar.Controls.Add(taskLabel);
             _taskInput = new TextBox();
             _taskInput.Multiline = true;
             _taskInput.ScrollBars = ScrollBars.Vertical;
-            _taskInput.Width = 620;
-            _taskInput.Height = 58;
+            _taskInput.Dock = DockStyle.Fill;
             _taskInput.MaxLength = 50000;
-            _taskInput.Margin = new Padding(3, 3, 8, 3);
-            bar.Controls.Add(_taskInput);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 175;
             _sendTaskButton.Enabled = false;
-            bar.Controls.Add(_sendTaskButton);
             _cancelTaskButton = MakeButton("取消当前任务", CancelTask);
             _cancelTaskButton.Enabled = false;
-            bar.Controls.Add(_cancelTaskButton);
             _connectButton = MakeButton("连接 ChatGPT", ConnectChatGpt);
             bar.Controls.Add(_connectButton);
             _refreshButton = MakeButton("刷新页面信息", RefreshPage);
@@ -105,17 +95,26 @@ namespace LocalHarness.Windows
 
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
-            bottom.Height = 55;
-            bottom.Padding = new Padding(10);
-            Label note = new Label();
-            note.Dock = DockStyle.Fill;
-            note.Text = "ChatGPT 使用本机 Edge CDP：读取页面；任务发送由用户点击触发。文件变更仅在预览并确认后写入；不读取 Cookie/密码，不执行生成脚本。";
-            bottom.Controls.Add(note);
+            bottom.Height = 126;
+            bottom.Padding = new Padding(8);
+            Label taskLabel = new Label();
+            taskLabel.Text = "任务内容（点击发送后才会提交）：";
+            taskLabel.Dock = DockStyle.Top;
+            taskLabel.Height = 22;
+            FlowLayoutPanel taskActions = new FlowLayoutPanel();
+            taskActions.Dock = DockStyle.Right;
+            taskActions.Width = 190;
+            taskActions.FlowDirection = FlowDirection.TopDown;
+            taskActions.WrapContents = false;
+            taskActions.Controls.Add(_sendTaskButton);
+            taskActions.Controls.Add(_cancelTaskButton);
+            bottom.Controls.Add(_taskInput);
+            bottom.Controls.Add(taskActions);
+            bottom.Controls.Add(taskLabel);
 
             GroupBox latestGroup = new GroupBox();
             latestGroup.Text = "最新一条助手回复";
-            latestGroup.Dock = DockStyle.Top;
-            latestGroup.Height = 230;
+            latestGroup.Dock = DockStyle.Fill;
             latestGroup.Padding = new Padding(8);
 
             _latestReply = new RichTextBox();
@@ -141,8 +140,9 @@ namespace LocalHarness.Windows
             _mainSplit.SplitterWidth = 6;
             _mainSplit.Panel1.Controls.Add(latestGroup);
             _mainSplit.Panel2.Controls.Add(_log);
+            _mainSplit.Panel2Collapsed = true;
 
-            _toggleLogButton = MakeButton("隐藏日志", ToggleLogWindow);
+            _toggleLogButton = MakeButton("显示日志", ToggleLogWindow);
             _toggleLogButton.Width = 95;
             bar.Controls.Add(_toggleLogButton);
 
@@ -152,18 +152,7 @@ namespace LocalHarness.Windows
             Controls.Add(bar);
             FormClosing += MainForm_FormClosing;
             Load += MainForm_Load;
-            Shown += delegate
-            {
-                // 窗口首次显示后再设置面板约束，避免在 SplitContainer 尚未布局时
-                // 因默认尺寸过小而触发 SplitterDistance/MinSize 越界异常。
-                int available = _mainSplit.Height - _mainSplit.SplitterWidth;
-                if (available >= 180)
-                {
-                    _mainSplit.Panel1MinSize = 100;
-                    _mainSplit.Panel2MinSize = 80;
-                    _mainSplit.SplitterDistance = Math.Min(245, available - 80);
-                }
-            };
+
 
             Log("Local Harness 已启动。");
             Log("Workspace: " + _workspace);
@@ -698,6 +687,9 @@ namespace LocalHarness.Windows
             if (_mainSplit.Panel2Collapsed)
             {
                 _mainSplit.Panel2Collapsed = false;
+                int available = _mainSplit.Height - _mainSplit.SplitterWidth;
+                if (available > 220)
+                    _mainSplit.SplitterDistance = Math.Max(120, available - 170);
                 _toggleLogButton.Text = "隐藏日志";
             }
             else
