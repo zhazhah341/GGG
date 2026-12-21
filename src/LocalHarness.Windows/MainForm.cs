@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Threading;
-using System.Threading.Tasks;\nusing System.Collections.Generic;\nusing System.Text;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using System.Text;
 using System.Windows.Forms;
 using LocalHarness.Tools;
 using LocalHarness.Browser;
@@ -23,7 +25,8 @@ namespace LocalHarness.Windows
         private CancellationTokenSource _connectCts;
         private bool _closing;
         private const int MaxLogChars = 1000000;
-        private const int PreviewChars = 1000000;\n        private readonly TextBox _taskInput;\n        private readonly Button _sendTaskButton;\n        private readonly Button _cancelTaskButton;\n        private CancellationTokenSource _taskCts;
+        private const int PreviewChars = 1000000;
+        private readonly TextBox _taskInput;\n        private readonly Button _sendTaskButton;\n        private readonly Button _cancelTaskButton;\n        private CancellationTokenSource _taskCts;
 
         public MainForm()
         {
@@ -411,7 +414,8 @@ namespace LocalHarness.Windows
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
             _closing = true;
-            if (_connectCts != null) { try { _connectCts.Cancel(); } catch { } }\n            if (_taskCts != null) { try { _taskCts.Cancel(); } catch { } }
+            if (_connectCts != null) { try { _connectCts.Cancel(); } catch { } }
+            if (_taskCts != null) { try { _taskCts.Cancel(); } catch { } }
             CdpPage page = _page; _page = null;
             if (page != null) { try { page.Dispose(); } catch { } }
         }
