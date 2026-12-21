@@ -77,7 +77,6 @@ namespace LocalHarness.Windows
             _taskInput.Width = 760;
             _taskInput.Height = 68;
             _taskInput.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
-            _taskInput.PlaceholderText = "输入要发送给 ChatGPT 的任务（连接后点击发送）";
             taskRow.Controls.Add(_taskInput);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 190;
