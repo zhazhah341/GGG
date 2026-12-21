@@ -778,7 +778,10 @@ namespace LocalHarness.Windows
                     task, TimeSpan.FromMinutes(5), cts.Token);
                 if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
 
-                Log("任务回复已完成。");
+                // 仅在确认收到本任务的新回复后清空输入框；失败、取消或超时均保留原文。
+                if (String.Equals(_taskInput.Text.Trim(), task, StringComparison.Ordinal))
+                    _taskInput.Clear();
+                Log("任务回复已完成，任务输入框已清空。");
                 try { _selectedConversationUrl = await page.ReadCurrentUrlAsync(cts.Token); } catch { }
                 LogPageSummary(reply);
 
