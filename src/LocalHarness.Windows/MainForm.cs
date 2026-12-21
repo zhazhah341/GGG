@@ -125,6 +125,7 @@ namespace LocalHarness.Windows
             _latestReply.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
             _latestReply.BackColor = System.Drawing.SystemColors.Window;
             _latestReply.Visible = false;
+            _latestReply.Text = "回复显示区域初始化中……";
 
             _replyBrowser = new WebView2();
             _replyBrowser.Dock = DockStyle.Fill;
@@ -352,14 +353,17 @@ namespace LocalHarness.Windows
                 .DisableHtml()
                 .UseAdvancedExtensions()
                 .Build();
-            string body = Markdown.ToHtml(markdown ?? String.Empty, pipeline);
+            string displayText = String.IsNullOrWhiteSpace(markdown)
+                ? "暂时还没有助手回复。请先连接 ChatGPT，或发送任务并等待回复。提取到的最新回复会显示在这里。"
+                : markdown;
+            string body = Markdown.ToHtml(displayText, pipeline);
             string html =
                 "<!doctype html><html><head><meta charset='utf-8' />" +
                 "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'none';\" />" +
                 "<style>" +
-                "html,body{margin:0;padding:0;background:#fff;color:#242424;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:14px;line-height:1.68;}" +
-                "body{padding:20px 24px;}" +
-                ".message{max-width:900px;margin:0 auto;overflow-wrap:anywhere;}" +
+                "html,body{margin:0;padding:0;background:#f7f8fa;color:#242424;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:14px;line-height:1.68;min-height:100%;}" +
+                "body{padding:12px;box-sizing:border-box;}" +
+                ".message{max-width:900px;min-height:160px;margin:0 auto;overflow-wrap:anywhere;background:#fff;border:1px solid #e1e4e8;border-radius:10px;padding:18px 22px;box-sizing:border-box;box-shadow:0 1px 2px rgba(0,0,0,.04);}" +
                 "p{margin:0 0 14px;}h1,h2,h3,h4{line-height:1.35;margin:22px 0 12px;font-weight:650;}" +
                 "ul,ol{padding-left:26px;margin:8px 0 16px;}li{padding:2px 0;}" +
                 "blockquote{margin:14px 0;padding:2px 16px;border-left:3px solid #c9cdd3;color:#555;}" +
