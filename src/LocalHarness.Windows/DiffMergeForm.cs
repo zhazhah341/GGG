@@ -41,10 +41,11 @@ namespace LocalHarness.Windows
             SplitContainer compare = new SplitContainer();
             compare.Dock = DockStyle.Fill;
             compare.Orientation = Orientation.Vertical;
-            compare.Panel1MinSize = 250;
-            compare.Panel2MinSize = 250;
-            compare.SizeChanged += delegate { SetSafeSplitterDistance(compare); };
-            compare.HandleCreated += delegate { SetSafeSplitterDistance(compare); };
+            // SplitContainer 默认 SplitterDistance 通常为 150。
+            // 不要在此时直接把 Panel1MinSize 提高到 250，否则设置最小宽度本身
+            // 就可能因当前 SplitterDistance 越界而抛出异常。
+            compare.Panel1MinSize = 100;
+            compare.Panel2MinSize = 100;
             compare.Panel1.Controls.Add(CreateComparePane("本地文件", localContent));
             compare.Panel2.Controls.Add(CreateComparePane("网页回复", generatedContent));
             layout.Controls.Add(compare, 0, 1);
@@ -83,7 +84,28 @@ namespace LocalHarness.Windows
             layout.Controls.Add(buttons, 0, 4);
 
             Controls.Add(layout);
-            Shown += delegate { SetSafeSplitterDistance(compare); };
+            Shown += delegate
+            {
+                // Shown 发生在初始布局之后；用 BeginInvoke 再延后一轮，
+                // 确保 SplitContainer 已取得最终客户区宽度。
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        SetSafeSplitterDistance(compare);
+                        if (compare.Width >= 504)
+                        {
+                            compare.Panel1MinSize = 250;
+                            compare.Panel2MinSize = 250;
+                            SetSafeSplitterDistance(compare);
+                        }
+                    }));
+                }
+                catch (InvalidOperationException)
+                {
+                    // 窗口正在关闭时无需再调整分栏。
+                }
+            };
             AcceptButton = apply;
             CancelButton = cancel;
         }
@@ -93,18 +115,29 @@ namespace LocalHarness.Windows
             if (splitter == null || splitter.IsDisposed || !splitter.IsHandleCreated)
                 return;
 
+            int width = splitter.Width;
             int minimum = splitter.Panel1MinSize;
-            int maximum = splitter.ClientSize.Width - splitter.Panel2MinSize - splitter.SplitterWidth;
+            // WinForms 的合法上限按 Width - Panel2MinSize 计算。
+            int maximum = width - splitter.Panel2MinSize;
 
-            // 控件尚未获得足够宽度时，不设置 SplitterDistance，避免越界异常。
-            if (maximum < minimum)
+            // 布局尚未完成或可用宽度不足时，保持当前值，不强行设置。
+            if (width <= 0 || maximum < minimum)
                 return;
 
-            int desired = splitter.ClientSize.Width / 2;
+            int desired = width / 2;
             int safeDistance = Math.Max(minimum, Math.Min(desired, maximum));
 
             if (splitter.SplitterDistance != safeDistance)
-                splitter.SplitterDistance = safeDistance;
+            {
+                try
+                {
+                    splitter.SplitterDistance = safeDistance;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    // 尺寸正在变化时可能出现短暂的布局竞态；下一次 Shown/布局调整再处理。
+                }
+            }
         }
 
         private static Control CreateComparePane(string title, string value)
