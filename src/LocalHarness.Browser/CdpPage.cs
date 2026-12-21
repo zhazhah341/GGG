@@ -92,12 +92,14 @@ namespace LocalHarness.Browser
                 "(function() {" +
                 " var main=document.querySelector('main');" +
                 " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
-                // Search the complete main region: the conversation scroll container
-                // may be a partial/virtualized subtree that omits the newest rendered turn.
-                " var scope=main;" +
+                // Prefer the currently visible conversation root; hidden previous threads
+                // can remain mounted in the SPA DOM after switching chats.
+                " function isVisible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var st=window.getComputedStyle(p);if(st.display==='none'||st.visibility==='hidden'||st.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
+                " var roots=Array.prototype.slice.call(main.querySelectorAll('[data-thread-find-target=\\"conversation\\"]')).filter(isVisible);" +
+                " var scope=roots.length?roots[roots.length-1]:main;" +
                 " var selectors=['[data-chatgpt-search-unit-key$=\":user\"],[data-chatgpt-search-unit-key$=\":assistant\"]','[data-content-search-unit-key$=\":user\"],[data-content-search-unit-key$=\":assistant\"]','[data-message-author-role=\"user\"],[data-message-author-role=\"assistant\"]'];" +
                 " var nodes=[]; var usedSelector='';" +
-                " for(var si=0;si<selectors.length;si++){nodes=Array.prototype.slice.call(scope.querySelectorAll(selectors[si]));if(nodes.length){usedSelector=selectors[si];break;}}" +
+                " for(var si=0;si<selectors.length;si++){nodes=Array.prototype.slice.call(scope.querySelectorAll(selectors[si])).filter(isVisible);if(nodes.length){usedSelector=selectors[si];break;}}" +
                 " if(!nodes.length) {" +
                 "  var diag={mainChildren:main.children.length,conversationRoots:main.querySelectorAll('[data-thread-find-target=\"conversation\"]').length,turnKeys:main.querySelectorAll('[data-turn-key]').length,chatgptUser:main.querySelectorAll('[data-chatgpt-search-unit-key$=\":user\"]').length,chatgptAssistant:main.querySelectorAll('[data-chatgpt-search-unit-key$=\":assistant\"]').length,contentUser:main.querySelectorAll('[data-content-search-unit-key$=\":user\"]').length,contentAssistant:main.querySelectorAll('[data-content-search-unit-key$=\":assistant\"]').length,userBubbles:main.querySelectorAll('[data-user-message-bubble=\"true\"]').length,assistantMarkdown:main.querySelectorAll('[data-markdown-text-style=\"assistant-message\"]').length,mainTextLength:(main.innerText||'').length,mainStart:(main.innerText||'').slice(0,500)};" +
                 "  return 'ERROR: MESSAGE_NODES_NOT_FOUND '+JSON.stringify(diag);" +
@@ -273,11 +275,13 @@ namespace LocalHarness.Browser
                 "(function() {" +
                 " var main=document.querySelector('main');" +
                 " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
-                // Use the complete main region for the latest assistant message as well.
-                " var scope=main;" +
-                " var nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-chatgpt-search-unit-key$=\":assistant\"],[data-content-search-unit-key$=\":assistant\"]'));" +
-                " if(!nodes.length) nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-markdown-text-style=\"assistant-message\"]'));" +
-                " if(!nodes.length) nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-message-author-role=\"assistant\"]'));" +
+                // Ignore hidden messages left mounted by ChatGPT's SPA when another chat is opened.
+                " function isVisible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var st=window.getComputedStyle(p);if(st.display==='none'||st.visibility==='hidden'||st.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
+                " var roots=Array.prototype.slice.call(main.querySelectorAll('[data-thread-find-target=\\"conversation\\"]')).filter(isVisible);" +
+                " var scope=roots.length?roots[roots.length-1]:main;" +
+                " var nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-chatgpt-search-unit-key$=\":assistant\"],[data-content-search-unit-key$=\":assistant\"]')).filter(isVisible);" +
+                " if(!nodes.length) nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-markdown-text-style=\"assistant-message\"]')).filter(isVisible);" +
+                " if(!nodes.length) nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-message-author-role=\"assistant\"]')).filter(isVisible);" +
                 " if(!nodes.length) {" +
                 "  var diag={mainChildren:main.children.length,conversationRoots:main.querySelectorAll('[data-thread-find-target=\"conversation\"]').length,turnKeys:main.querySelectorAll('[data-turn-key]').length,chatgptAssistant:main.querySelectorAll('[data-chatgpt-search-unit-key$=\":assistant\"]').length,contentAssistant:main.querySelectorAll('[data-content-search-unit-key$=\":assistant\"]').length,assistantMarkdown:main.querySelectorAll('[data-markdown-text-style=\"assistant-message\"]').length,legacyAssistant:main.querySelectorAll('[data-message-author-role=\"assistant\"]').length,mainTextLength:(main.innerText||'').length,mainStart:(main.innerText||'').slice(0,500)};" +
                 "  return 'ERROR: ASSISTANT_MESSAGE_NOT_FOUND '+JSON.stringify(diag);" +
