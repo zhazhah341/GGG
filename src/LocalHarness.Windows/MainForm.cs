@@ -399,6 +399,16 @@ namespace LocalHarness.Windows
             string displayText = String.IsNullOrWhiteSpace(markdown)
                 ? "暂时还没有助手回复。请先连接 ChatGPT，或发送任务并等待回复。提取到的最新回复会显示在这里。"
                 : markdown;
+            bool plainTextLineBreaks = !ContainsMarkdownBlockSyntax(displayText);
+            if (plainTextLineBreaks)
+            {
+                // 页面提取通常得到的是已渲染 DOM 的纯文本，单换行在 Markdown 中会折叠为空格。
+                // 对没有 Markdown 块语法的纯文本启用硬换行，避免多行内容挤成一段。
+                displayText = displayText.Replace("\r\n", "\n").Replace("\r", "\n")
+                    .Replace("\n", "  \n");
+            }
+            Log("Markdown 输入模式：" + (plainTextLineBreaks ? "纯文本保留换行" : "Markdown") +
+                "，原始字符数=" + (markdown == null ? 0 : markdown.Length) + "。");
             string body = Markdown.ToHtml(displayText, pipeline);
             string html =
                 "<!doctype html><html><head><meta charset='utf-8' />" +
@@ -435,6 +445,24 @@ namespace LocalHarness.Windows
                 Log("WebView2.NavigateToString 调用异常：" + ex.GetType().FullName + "：" + ex.Message);
                 throw;
             }
+        }
+
+        private static bool ContainsMarkdownBlockSyntax(string text)
+        {
+            if (String.IsNullOrEmpty(text)) return false;
+            string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
+            return normalized.IndexOf("```", StringComparison.Ordinal) >= 0 ||
+                normalized.IndexOf("~~~", StringComparison.Ordinal) >= 0 ||
+                normalized.IndexOf("\n# ", StringComparison.Ordinal) >= 0 ||
+                normalized.StartsWith("# ", StringComparison.Ordinal) ||
+                normalized.IndexOf("\n- ", StringComparison.Ordinal) >= 0 ||
+                normalized.StartsWith("- ", StringComparison.Ordinal) ||
+                normalized.IndexOf("\n* ", StringComparison.Ordinal) >= 0 ||
+                normalized.StartsWith("* ", StringComparison.Ordinal) ||
+                normalized.IndexOf("\n> ", StringComparison.Ordinal) >= 0 ||
+                normalized.StartsWith("> ", StringComparison.Ordinal) ||
+                normalized.IndexOf("\n1. ", StringComparison.Ordinal) >= 0 ||
+                normalized.StartsWith("1. ", StringComparison.Ordinal);
         }
 
         private static int CountOccurrences(string text, string value)
