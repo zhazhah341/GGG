@@ -343,11 +343,24 @@ namespace LocalHarness.Windows
                     // 回复内容中的链接不允许让嵌入视图跳转到外部站点。
                     if (cancel) args.Cancel = true;
                 };
-                _replyBrowser.CoreWebView2.NavigationCompleted += delegate(object sender2, CoreWebView2NavigationCompletedEventArgs args)
+                _replyBrowser.CoreWebView2.NavigationCompleted += async delegate(object sender2, CoreWebView2NavigationCompletedEventArgs args)
                 {
                     Log("回复视图导航完成：IsSuccess=" + args.IsSuccess +
                         "，WebErrorStatus=" + args.WebErrorStatus +
                         "，Source=" + _replyBrowser.Source);
+                    if (args.IsSuccess && !_closing && !IsDisposed)
+                    {
+                        try
+                        {
+                            string domInfo = await _replyBrowser.ExecuteScriptAsync(
+                                "JSON.stringify({title:document.title,bodyLength:document.body?document.body.innerHTML.length:0,textLength:document.body?document.body.innerText.length:0,p:document.querySelectorAll('p').length,h:document.querySelectorAll('h1,h2,h3,h4').length,strong:document.querySelectorAll('strong').length,pre:document.querySelectorAll('pre').length,code:document.querySelectorAll('code').length,bodyStart:document.body?document.body.innerHTML.substring(0,180):''})");
+                            Log("回复视图加载后 DOM 诊断：" + domInfo);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log("回复视图 DOM 诊断失败：" + ex.Message);
+                        }
+                    }
                 };
                 Log("WebView2 CoreWebView2 已创建，开始准备本地回复页面。");
                 _replyBrowserReady = true;
@@ -403,7 +416,15 @@ namespace LocalHarness.Windows
                 "a{color:#2563eb;text-decoration:none;pointer-events:none;}hr{border:0;border-top:1px solid #ddd;margin:22px 0;}" +
                 "</style></head><body><main class='message'>" + body + "</main></body></html>";
             Log("Markdown 转 HTML 完成：正文HTML字符数=" + body.Length +
-                "，完整HTML字符数=" + html.Length + "。");
+                "，完整HTML字符数=" + html.Length +
+                "，段落标签数=" + CountOccurrences(body, "<p") +
+                "，标题标签数=" + (CountOccurrences(body, "<h1") + CountOccurrences(body, "<h2") + CountOccurrences(body, "<h3") + CountOccurrences(body, "<h4")) +
+                "，粗体标签数=" + CountOccurrences(body, "<strong") +
+                "，代码块标签数=" + CountOccurrences(body, "<pre") +
+                "，行内代码标签数=" + CountOccurrences(body, "<code") +
+                "，原文含Markdown标记=" + (markdown != null && (markdown.Contains("**") || markdown.Contains("```") || markdown.Contains("# "))) +
+                "。");
+            Log("Markdown HTML 预览：" + (body.Length > 240 ? body.Substring(0, 240) : body));
             try
             {
                 _replyBrowser.NavigateToString(html);
@@ -414,6 +435,19 @@ namespace LocalHarness.Windows
                 Log("WebView2.NavigateToString 调用异常：" + ex.GetType().FullName + "：" + ex.Message);
                 throw;
             }
+        }
+
+        private static int CountOccurrences(string text, string value)
+        {
+            if (String.IsNullOrEmpty(text) || String.IsNullOrEmpty(value)) return 0;
+            int count = 0;
+            int index = 0;
+            while ((index = text.IndexOf(value, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                count++;
+                index += value.Length;
+            }
+            return count;
         }
 
         private static string ExtractLatestAssistantReply(string content)
