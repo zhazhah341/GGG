@@ -15,6 +15,7 @@ namespace LocalHarness.Windows
     public sealed class MainForm : Form
     {
         private readonly TextBox _log;
+        private readonly RichTextBox _latestReply;
         private readonly Label _status;
         private readonly string _workspace;
         private readonly Button _edgeButton;
@@ -104,7 +105,24 @@ namespace LocalHarness.Windows
             note.Text = "ChatGPT 使用本机 Edge CDP：读取页面；任务发送由用户点击触发。文件变更仅在预览并确认后写入；不读取 Cookie/密码，不执行生成脚本。";
             bottom.Controls.Add(note);
 
+            GroupBox latestGroup = new GroupBox();
+            latestGroup.Text = "最新一条助手回复";
+            latestGroup.Dock = DockStyle.Top;
+            latestGroup.Height = 230;
+            latestGroup.Padding = new Padding(8);
+
+            _latestReply = new RichTextBox();
+            _latestReply.Dock = DockStyle.Fill;
+            _latestReply.ReadOnly = true;
+            _latestReply.WordWrap = true;
+            _latestReply.ScrollBars = RichTextBoxScrollBars.Vertical;
+            _latestReply.DetectUrls = true;
+            _latestReply.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
+            _latestReply.BackColor = System.Drawing.SystemColors.Window;
+            latestGroup.Controls.Add(_latestReply);
+
             Controls.Add(_log);
+            Controls.Add(latestGroup);
             Controls.Add(bottom);
             Controls.Add(_status);
             Controls.Add(bar);
@@ -240,6 +258,8 @@ namespace LocalHarness.Windows
                 return;
             }
 
+            string latestReply = ExtractLatestAssistantReply(summary);
+            _latestReply.Text = latestReply;
             Log("页面内容提取完成。");
             Log("提取统计：字符数=" + summary.Length +
                 "，行数=" + summary.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None).Length +
@@ -277,6 +297,42 @@ namespace LocalHarness.Windows
             {
                 Log("保存页面内容失败：" + ex.Message);
             }
+        }
+
+        private static string ExtractLatestAssistantReply(string content)
+        {
+            if (String.IsNullOrEmpty(content)) return String.Empty;
+
+            const string assistantMarker = "] 助手（assistant，";
+            int searchFrom = 0;
+            int lastMarker = -1;
+            while (searchFrom < content.Length)
+            {
+                int found = content.IndexOf(assistantMarker, searchFrom, StringComparison.Ordinal);
+                if (found < 0) break;
+                lastMarker = found;
+                searchFrom = found + assistantMarker.Length;
+            }
+
+            if (lastMarker >= 0)
+            {
+                int bodyStart = content.IndexOf('\n', lastMarker);
+                if (bodyStart >= 0)
+                {
+                    bodyStart++;
+                    int bodyEnd = content.IndexOf("\n\n" + new String('=', 20), bodyStart, StringComparison.Ordinal);
+                    if (bodyEnd < 0) bodyEnd = content.Length;
+                    return content.Substring(bodyStart, bodyEnd - bodyStart).TrimEnd();
+                }
+            }
+
+            const string fallbackMarker = "最新助手回复：";
+            int fallbackStart = content.LastIndexOf(fallbackMarker, StringComparison.Ordinal);
+            if (fallbackStart >= 0)
+                return content.Substring(fallbackStart + fallbackMarker.Length).TrimStart('\r', '\n', ' ');
+
+            // SendAndWaitForReplyAsync 返回的是单条回复正文，不带会话消息头。
+            return content;
         }
 
         private async void SendTask(object sender, EventArgs e)
