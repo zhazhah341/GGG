@@ -272,7 +272,8 @@ namespace LocalHarness.Browser
                 "(function() {" +
                 " var main=document.querySelector('main');" +
                 " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
-                " var scope=main.querySelector('[data-thread-find-target=\"conversation\"]')||main;" +
+                // Use the complete main region for the latest assistant message as well.
+                " var scope=main;" +
                 " var nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-chatgpt-search-unit-key$=\":assistant\"],[data-content-search-unit-key$=\":assistant\"]'));" +
                 " if(!nodes.length) nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-markdown-text-style=\"assistant-message\"]'));" +
                 " if(!nodes.length) nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-message-author-role=\"assistant\"]'));" +
