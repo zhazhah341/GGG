@@ -102,8 +102,27 @@ namespace LocalHarness.Browser
                 " function clean(node,role) {" +
                 "  var source=contentOf(node,role);var box=source.cloneNode(true);" +
                 "  box.querySelectorAll('button,svg,textarea,input,[contenteditable=\"true\"],[role=\"textbox\"],[aria-hidden=\"true\"],script,style').forEach(function(e){e.remove();});" +
-                "  box.querySelectorAll('pre').forEach(function(pre){var code=pre.querySelector('code');var value=code?code.textContent:pre.textContent;var lang='';var n=code;while(n&&n!==box){var m=String(n.className||'').match(/language-([a-zA-Z0-9_+#.-]+)/);if(m){lang=m[1];break;}n=n.parentElement;}pre.parentNode.replaceChild(document.createTextNode('\\n[CODE '+lang+']\\n'+value.replace(/\\s+$/,'')+'\\n[/CODE]\\n'),pre);});" +
-                "  return (box.innerText||box.textContent||'').replace(/\\u00a0/g,' ').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();" +
+                "  function md(n,depth){" +
+                "   if(n.nodeType===3)return n.nodeValue.replace(/\u00a0/g,' ');" +
+                "   if(n.nodeType!==1)return '';var tag=n.tagName.toLowerCase();" +
+                "   if(tag==='br')return '\\n';" +
+                "   if(tag==='pre'){var c=n.querySelector('code');var src=c?c.textContent:n.textContent;var cls=c?String(c.className||''):'';var p=n;while(!/language-/.test(cls)&&p&&p!==box){p=p.parentElement;if(p&&p!==box)cls+=' '+String(p.className||'');}var lm=cls.match(/language-([a-zA-Z0-9_+#.-]+)/);var fence=String.fromCharCode(96).repeat(3);while(src.indexOf(fence)>=0)fence+=String.fromCharCode(96);return '\\n\\n'+fence+(lm?lm[1]:'')+'\\n'+src.replace(/\\s+$/,'')+'\\n'+fence+'\\n\\n';}" +
+                "   if(tag==='code')return String.fromCharCode(96)+n.textContent.replace(new RegExp(String.fromCharCode(96),'g'),'\\\\'+String.fromCharCode(96)).replace(/\\n/g,' ')+String.fromCharCode(96);" +
+                "   var children='';for(var i=0;i<n.childNodes.length;i++)children+=md(n.childNodes[i],depth+(tag==='ul'||tag==='ol'?1:0));" +
+                "   if(/^h[1-6]$/.test(tag))return '\\n\\n'+'#'.repeat(Number(tag.substring(1)))+' '+children.trim()+'\\n\\n';" +
+                "   if(tag==='strong'||tag==='b')return '**'+children+'**';" +
+                "   if(tag==='em'||tag==='i')return '*'+children+'*';" +
+                "   if(tag==='del'||tag==='s')return '~~'+children+'~~';" +
+                "   if(tag==='a'){var href=n.getAttribute('href');return href?'['+children+']('+href+')':children;}" +
+                "   if(tag==='blockquote')return '\\n\\n'+children.trim().split('\\n').map(function(x){return x?'> '+x:'>';}).join('\\n')+'\\n\\n';" +
+                "   if(tag==='li'){var list=n.parentElement;var ordered=list&&list.tagName.toLowerCase()==='ol';var siblings=list?Array.prototype.slice.call(list.children):[];var number=ordered?(Number(list.getAttribute('start')||1)+Math.max(0,siblings.indexOf(n))):0;var prefix=ordered?number+'. ':'- ';return '\\n'+'  '.repeat(Math.max(0,depth-1))+prefix+children.trim().replace(/\\n/g,'\\n'+'  '.repeat(Math.max(0,depth)));}" +
+                "   if(tag==='ul'||tag==='ol')return children+'\\n';" +
+                "   if(tag==='p')return children.trim()?'\\n\\n'+children.trim()+'\\n\\n':children;" +
+                "   if(tag==='div'||tag==='section'||tag==='article')return children;" +
+                "   if(tag==='hr')return '\\n\\n---\\n\\n';" +
+                "   return children;" +
+                "  }" +
+                "  return md(box,0).replace(/\\u00a0/g,' ').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();" +
                 " }" +
                 " var out=[];var count=0;var total=0;var seen=new Set();" +
                 " for(var i=0;i<nodes.length;i++){var role=roleOf(nodes[i]);if(role!=='user'&&role!=='assistant')continue;var identity=nodes[i].getAttribute('data-chatgpt-search-message-ids')||nodes[i].getAttribute('data-turn-key')||nodes[i].getAttribute('data-chatgpt-search-unit-key')||nodes[i].getAttribute('data-content-search-unit-key')||'';if(identity&&seen.has(identity+'|'+role))continue;if(identity)seen.add(identity+'|'+role);var body=clean(nodes[i],role);if(!body)continue;count++;total+=body.length;out.push('['+count+'] '+(role==='assistant'?'助手':'用户')+'（'+role+'，'+body.length+' 字符）\\n'+body);}" +
