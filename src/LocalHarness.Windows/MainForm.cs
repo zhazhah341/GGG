@@ -30,7 +30,9 @@ namespace LocalHarness.Windows
         private readonly Button _connectButton;
         private readonly Button _refreshButton;
         private readonly Button _disconnectButton;
+        private readonly Button _selectConversationButton;
         private CdpPage _page;
+        private string _selectedConversationUrl;
         private CancellationTokenSource _connectCts;
         private bool _closing;
         private const int MaxLogChars = 1000000;
@@ -74,6 +76,8 @@ namespace LocalHarness.Windows
             _cancelTaskButton.Enabled = false;
             _connectButton = MakeButton("连接 ChatGPT", ConnectChatGpt);
             bar.Controls.Add(_connectButton);
+            _selectConversationButton = MakeButton("选择对话", SelectConversation);
+            bar.Controls.Add(_selectConversationButton);
             _refreshButton = MakeButton("刷新页面信息", RefreshPage);
             _refreshButton.Enabled = false;
             bar.Controls.Add(_refreshButton);
@@ -229,6 +233,7 @@ namespace LocalHarness.Windows
                 CdpPage page = await ChatGptConnectionFactory.ConnectReadOnlyAsync(cts.Token);
                 if (_closing || IsDisposed) { page.Dispose(); return; }
                 _page = page;
+                _selectedConversationUrl = await page.ReadCurrentUrlAsync(cts.Token);
                 string summary = await page.ReadPageSummaryAsync(cts.Token);
                 if (_closing || IsDisposed) return;
                 Log("ChatGPT 页面连接成功。");
@@ -247,7 +252,7 @@ namespace LocalHarness.Windows
                 if (!_closing && !IsDisposed)
                 {
                     _connectButton.Enabled = true;
-                    if (_page == null) { _refreshButton.Enabled = false; _disconnectButton.Enabled = false; }
+                    if (_page == null) { _refreshButton.Enabled = false; _disconnectButton.Enabled = false; _sendTaskButton.Enabled = false; }
                 }
             }
         }
@@ -261,6 +266,8 @@ namespace LocalHarness.Windows
             {
                 try
                 {
+                    string currentUrl = await page.ReadCurrentUrlAsync(cts.Token);
+                    if (!ConfirmConversationChange(page, currentUrl)) return;
                     string summary = await page.ReadPageSummaryAsync(cts.Token);
                     if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
                     Log("页面信息已刷新。"); LogPageSummary(summary);
@@ -271,9 +278,138 @@ namespace LocalHarness.Windows
             }
         }
 
+        private async void SelectConversation(object sender, EventArgs e)
+        {
+            if (_closing || _taskCts != null) return;
+            _selectConversationButton.Enabled = false;
+            using (CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+            {
+                try
+                {
+                    Log("正在枚举 Edge 中已打开的 ChatGPT 标签页……");
+                    IList<CdpTarget> targets = await new CdpTargetDiscovery().FindChatGptPagesAsync(cts.Token);
+                    if (_closing || IsDisposed) return;
+                    if (targets.Count == 0)
+                    {
+                        MessageBox.Show(this, "没有找到已打开的 ChatGPT 页面。请先在 Edge 中打开 ChatGPT。", "没有可选对话",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+
+                    using (Form picker = new Form())
+                    using (ListBox list = new ListBox())
+                    using (Button choose = new Button())
+                    using (Button cancel = new Button())
+                    {
+                        picker.Text = "选择要连接的 ChatGPT 对话";
+                        picker.StartPosition = FormStartPosition.CenterParent;
+                        picker.Width = 760;
+                        picker.Height = 390;
+                        picker.MinimizeBox = false;
+                        picker.MaximizeBox = false;
+                        list.Dock = DockStyle.Fill;
+                        list.HorizontalScrollbar = true;
+                        list.Font = new System.Drawing.Font("Microsoft YaHei UI", 9F);
+                        foreach (CdpTarget target in targets)
+                            list.Items.Add((String.IsNullOrWhiteSpace(target.Title) ? "(无标题)" : target.Title) +
+                                Environment.NewLine + target.Url);
+                        list.SelectedIndex = 0;
+
+                        FlowLayoutPanel buttons = new FlowLayoutPanel();
+                        buttons.Dock = DockStyle.Bottom;
+                        buttons.Height = 48;
+                        buttons.FlowDirection = FlowDirection.RightToLeft;
+                        buttons.Padding = new Padding(6);
+                        choose.Text = "连接所选对话";
+                        choose.Width = 120;
+                        choose.DialogResult = DialogResult.OK;
+                        cancel.Text = "取消";
+                        cancel.Width = 90;
+                        cancel.DialogResult = DialogResult.Cancel;
+                        buttons.Controls.Add(choose);
+                        buttons.Controls.Add(cancel);
+                        picker.Controls.Add(list);
+                        picker.Controls.Add(buttons);
+                        picker.AcceptButton = choose;
+                        picker.CancelButton = cancel;
+
+                        if (picker.ShowDialog(this) != DialogResult.OK || list.SelectedIndex < 0)
+                            return;
+
+                        CdpTarget selected = targets[list.SelectedIndex];
+                        CdpPage previous = _page;
+                        _page = null;
+                        if (previous != null) previous.Dispose();
+
+                        Log("用户选择 ChatGPT 对话：" + selected.Title + " | " + selected.Url);
+                        CdpPage page = await ChatGptConnectionFactory.ConnectReadOnlyAsync(selected, cts.Token);
+                        if (_closing || IsDisposed) { page.Dispose(); return; }
+
+                        _page = page;
+                        _selectedConversationUrl = await page.ReadCurrentUrlAsync(cts.Token);
+                        string summary = await page.ReadPageSummaryAsync(cts.Token);
+                        if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
+
+                        Log("已切换到手动选择的 ChatGPT 对话。");
+                        LogPageSummary(summary);
+                        _refreshButton.Enabled = true;
+                        _disconnectButton.Enabled = true;
+                        _sendTaskButton.Enabled = true;
+                        _status.Text = "状态：已连接所选 ChatGPT 对话";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!_closing)
+                    {
+                        Log("选择 ChatGPT 对话失败：" + ex.Message);
+                        _status.Text = "状态：选择对话失败";
+                    }
+                }
+                finally
+                {
+                    if (!_closing && !IsDisposed)
+                        _selectConversationButton.Enabled = true;
+                }
+            }
+        }
+
+        private bool ConfirmConversationChange(CdpPage page, string currentUrl)
+        {
+            if (page == null || String.IsNullOrWhiteSpace(currentUrl))
+                return false;
+
+            if (String.IsNullOrWhiteSpace(_selectedConversationUrl))
+            {
+                _selectedConversationUrl = currentUrl;
+                return true;
+            }
+
+            if (String.Equals(_selectedConversationUrl, currentUrl, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            DialogResult answer = MessageBox.Show(this,
+                "当前 Edge 标签页的 ChatGPT 对话地址已经变化：\r\n\r\n" +
+                "原对话：\r\n" + _selectedConversationUrl + "\r\n\r\n" +
+                "当前对话：\r\n" + currentUrl + "\r\n\r\n" +
+                "是否将当前对话设为 LocalHarness 的工作对话？",
+                "检测到对话切换", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+            if (answer != DialogResult.Yes)
+            {
+                Log("检测到 ChatGPT 对话地址变化；用户选择暂不切换，已停止本次读取/发送。");
+                return false;
+            }
+
+            _selectedConversationUrl = currentUrl;
+            Log("用户确认切换工作对话：" + currentUrl);
+            return true;
+        }
+
         private void DisconnectPage(object sender, EventArgs e)
         {
             CdpPage page = _page; _page = null;
+            _selectedConversationUrl = null;
             if (page != null) { try { page.Dispose(); } catch (Exception ex) { Log("释放连接时出现提示：" + ex.Message); } }
             _refreshButton.Enabled = false; _disconnectButton.Enabled = false; _sendTaskButton.Enabled = false;
             _status.Text = "状态：已断开 ChatGPT"; Log("ChatGPT CDP 连接已断开。");
@@ -584,7 +720,7 @@ namespace LocalHarness.Windows
             string task = _taskInput.Text.Trim();
             if (page == null)
             {
-                MessageBox.Show(this, "请先连接已登录的 ChatGPT 页面。", "尚未连接",
+                MessageBox.Show(this, "请先连接或手动选择一个 ChatGPT 对话。", "尚未连接",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -593,6 +729,19 @@ namespace LocalHarness.Windows
                 MessageBox.Show(this, "请先输入任务内容。", "任务为空",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
+            }
+            using (CancellationTokenSource checkCts = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            {
+                try
+                {
+                    string currentUrl = await page.ReadCurrentUrlAsync(checkCts.Token);
+                    if (!ConfirmConversationChange(page, currentUrl)) return;
+                }
+                catch (Exception ex)
+                {
+                    Log("发送前无法确认当前对话地址，已停止发送：" + ex.Message);
+                    return;
+                }
             }
             if (MessageBox.Show(this, "即将把以下任务发送到当前 ChatGPT 对话：\r\n\r\n" +
                 (task.Length > 1200 ? task.Substring(0, 1200) + "\r\n...(预览截断)" : task),
@@ -617,6 +766,7 @@ namespace LocalHarness.Windows
                 if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
 
                 Log("任务回复已完成。");
+                try { _selectedConversationUrl = await page.ReadCurrentUrlAsync(cts.Token); } catch { }
                 LogPageSummary(reply);
 
                 WorkspacePathPolicy policy = new WorkspacePathPolicy(_workspace);
