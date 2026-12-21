@@ -270,8 +270,12 @@ namespace LocalHarness.Windows
                 return;
             }
 
+            Log("开始从页面摘要中提取最新助手回复，摘要字符数=" + summary.Length + "。");
             string latestReply = ExtractLatestAssistantReply(summary);
+            Log("最新助手回复提取完成，正文字符数=" + (latestReply == null ? 0 : latestReply.Length) +
+                "，是否为空=" + String.IsNullOrWhiteSpace(latestReply) + "。");
             _latestReply.Text = latestReply;
+            Log("准备调用 WebView2 Markdown 渲染。");
             RenderLatestReply(latestReply);
             Log("页面内容提取完成。");
             Log("提取统计：字符数=" + summary.Length +
@@ -323,11 +327,20 @@ namespace LocalHarness.Windows
                 _replyBrowser.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 _replyBrowser.CoreWebView2.NavigationStarting += delegate(object sender2, CoreWebView2NavigationStartingEventArgs args)
                 {
+                    string uri = args.Uri ?? String.Empty;
+                    bool cancel = !String.IsNullOrEmpty(uri) &&
+                        !uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase);
+                    Log("回复视图导航开始：URI=" + uri + "，Cancel=" + cancel);
                     // 回复内容中的链接不允许让嵌入视图跳转到外部站点。
-                    if (!String.IsNullOrEmpty(args.Uri) &&
-                        !args.Uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase))
-                        args.Cancel = true;
+                    if (cancel) args.Cancel = true;
                 };
+                _replyBrowser.CoreWebView2.NavigationCompleted += delegate(object sender2, CoreWebView2NavigationCompletedEventArgs args)
+                {
+                    Log("回复视图导航完成：IsSuccess=" + args.IsSuccess +
+                        "，WebErrorStatus=" + args.WebErrorStatus +
+                        "，Source=" + _replyBrowser.Source);
+                };
+                Log("WebView2 CoreWebView2 已创建，开始准备本地回复页面。");
                 _replyBrowserReady = true;
                 _replyBrowser.Visible = true;
                 _latestReply.Visible = false;
@@ -345,9 +358,17 @@ namespace LocalHarness.Windows
 
         private void RenderLatestReply(string markdown)
         {
+            Log("RenderLatestReply 进入：Markdown字符数=" + (markdown == null ? 0 : markdown.Length) +
+                "，WebView2Ready=" + _replyBrowserReady +
+                "，BrowserNull=" + (_replyBrowser == null) +
+                "，CoreNull=" + (_replyBrowser == null || _replyBrowser.CoreWebView2 == null) +
+                "，Closing=" + _closing + "，Disposed=" + IsDisposed + "。");
             if (!_replyBrowserReady || _replyBrowser == null ||
                 _replyBrowser.CoreWebView2 == null || _closing || IsDisposed)
+            {
+                Log("RenderLatestReply 已跳过：WebView2 尚未就绪或窗口正在关闭。");
                 return;
+            }
 
             MarkdownPipeline pipeline = new MarkdownPipelineBuilder()
                 .DisableHtml()
@@ -372,7 +393,18 @@ namespace LocalHarness.Windows
                 "table{border-collapse:collapse;width:100%;margin:14px 0;}th,td{border:1px solid #ddd;padding:7px 10px;text-align:left;}th{background:#f5f5f5;}" +
                 "a{color:#2563eb;text-decoration:none;pointer-events:none;}hr{border:0;border-top:1px solid #ddd;margin:22px 0;}" +
                 "</style></head><body><main class='message'>" + body + "</main></body></html>";
-            _replyBrowser.NavigateToString(html);
+            Log("Markdown 转 HTML 完成：正文HTML字符数=" + body.Length +
+                "，完整HTML字符数=" + html.Length + "。");
+            try
+            {
+                _replyBrowser.NavigateToString(html);
+                Log("已调用 WebView2.NavigateToString，本次渲染请求已提交。");
+            }
+            catch (Exception ex)
+            {
+                Log("WebView2.NavigateToString 调用异常：" + ex.GetType().FullName + "：" + ex.Message);
+                throw;
+            }
         }
 
         private static string ExtractLatestAssistantReply(string content)
