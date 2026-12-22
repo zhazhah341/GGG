@@ -77,10 +77,11 @@ The dedicated profile keeps this automation session separate from the user's nor
 
 ## Session auto-approval levels
 
-- Open **自动审批策略** to independently enable L0 (read-only queries), L1 (workspace build/test and Git staging), and L2 (workspace cleanup/restore) for the current application session.
-- All levels are disabled by default and reset when LocalHarness exits. Commands are auto-approved only when a local allowlist matches the exact executable name and absolute path under a trusted Program Files Git/.NET installation, argument pattern, real working directory, and enabled risk level. Bare executable names and custom installation paths remain manual.
-- Unknown commands, shell/script hosts, commands outside the workspace, system configuration, registry changes, installation/download, privilege elevation, and security-protection changes are never auto-approved by these levels.
-- L1 build/test commands may execute project-defined build targets. L2 cleanup/restore commands may remove uncommitted workspace content. Enable these levels only for workspaces and projects you trust.
+- Open **自动审批策略** to independently enable L0 (read-only queries), L1 (workspace build/test and Git staging), L2 (workspace cleanup/restore), and L3 (ordinary Git queries/staging and .NET build/test under non-protected directories in the current user's profile) for the current application session.
+- All levels are disabled by default and reset when LocalHarness exits. Commands are auto-approved only when a local allowlist matches the Git/.NET executable type, argument pattern, real working directory, target paths, and enabled risk level; tool installation location is not used as an approval boundary.
+- L0-L2 remain workspace-scoped. L3 is limited to the current user's profile and rejects AppData, credential/key stores, reparse points, the profile root itself, other users' profiles, and system/program locations.
+- Unknown executables, shell/script hosts, Git clean/restore outside the workspace, .NET clean outside the workspace, system configuration, registry changes, installation/download, privilege elevation, and security-protection changes are never auto-approved by these levels.
+- L1/L3 build/test commands may execute project-defined build targets. L2 cleanup/restore commands may remove uncommitted workspace content. L3 does not turn the command runner into a general-purpose shell or an OS sandbox.
 - Every automatic approval is recorded in **命令历史** with its level and matched-rule reason. Commands that do not match a rule continue to require individual approval.
 
 ## Command history
