@@ -19,6 +19,8 @@ namespace LocalHarness.Windows
             public bool IsDirectory;
             public long Length;
             public DateTime Modified;
+            public int MatchLine;
+            public string MatchText;
         }
 
         private readonly string _root;
@@ -103,6 +105,8 @@ namespace LocalHarness.Windows
             _items.Columns.Add("类型", 90);
             _items.Columns.Add("大小", 100, HorizontalAlignment.Right);
             _items.Columns.Add("修改时间", 150);
+            _items.Columns.Add("匹配行", 76);
+            _items.Columns.Add("匹配内容", 300);
             _items.SelectedIndexChanged += Items_SelectedIndexChanged;
             _items.DoubleClick += Items_DoubleClick;
 
@@ -639,14 +643,31 @@ namespace LocalHarness.Windows
                             if (IsExcluded(info.Name) || IsReparsePoint(file)) continue;
                             bool extensionMatches = MatchesExtensionFilter(info.Name);
                             bool match = extensionMatches && info.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                            int matchLine = 0;
+                            string matchText = String.Empty;
                             if (extensionMatches && !match && IsTextFile(info.Extension) && info.Length <= 512 * 1024 &&
                                 contentBytes + info.Length <= MaxSearchContentBytes)
                             {
                                 contentBytes += info.Length;
                                 try
                                 {
+                                    string content;
                                     using (StreamReader reader = new StreamReader(file, Encoding.UTF8, true))
-                                        match = reader.ReadToEnd().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                                        content = reader.ReadToEnd();
+                                    int matchIndex = content.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+                                    match = matchIndex >= 0;
+                                    if (match)
+                                    {
+                                        int lineStart = content.LastIndexOf('\n', Math.Max(0, matchIndex - 1));
+                                        lineStart = lineStart < 0 ? 0 : lineStart + 1;
+                                        int lineEnd = content.IndexOf('\n', matchIndex);
+                                        if (lineEnd < 0) lineEnd = content.Length;
+                                        matchLine = 1;
+                                        for (int position = 0; position < matchIndex; position++)
+                                            if (content[position] == '\n') matchLine++;
+                                        matchText = content.Substring(lineStart, lineEnd - lineStart).TrimEnd('\r');
+                                        if (matchText.Length > 180) matchText = matchText.Substring(0, 177) + "...";
+                                    }
                                 }
                                 catch { }
                             }
@@ -657,7 +678,9 @@ namespace LocalHarness.Windows
                                     RelativePath = ToRelative(file),
                                     IsDirectory = false,
                                     Length = info.Length,
-                                    Modified = info.LastWriteTime
+                                    Modified = info.LastWriteTime,
+                                    MatchLine = matchLine,
+                                    MatchText = matchText
                                 });
                             if (found.Count >= MaxSearchResults) break;
                         }
@@ -683,6 +706,8 @@ namespace LocalHarness.Windows
             item.SubItems.Add(entry.IsDirectory ? "文件夹" : Path.GetExtension(entry.Name));
             item.SubItems.Add(entry.IsDirectory ? String.Empty : FormatSize(entry.Length));
             item.SubItems.Add(entry.Modified == DateTime.MinValue ? String.Empty : entry.Modified.ToString("yyyy-MM-dd HH:mm:ss"));
+            item.SubItems.Add(entry.MatchLine > 0 ? entry.MatchLine.ToString() : String.Empty);
+            item.SubItems.Add(entry.MatchText ?? String.Empty);
             item.Tag = entry;
             _items.Items.Add(item);
         }
@@ -730,8 +755,17 @@ namespace LocalHarness.Windows
                     encodingName = reader.CurrentEncoding.WebName;
                 }
                 HighlightPreview(entry);
+                if (entry.MatchLine > 0)
+                {
+                    int matchIndex = _preview.GetFirstCharIndexFromLine(entry.MatchLine - 1);
+                    if (matchIndex >= 0)
+                    {
+                        _preview.Select(matchIndex, 0);
+                        _preview.ScrollToCaret();
+                    }
+                }
                 _status.Text = "预览：" + entry.RelativePath + "（只读；编码 " + encodingName + "；" +
-                    _preview.Lines.Length + " 行）";
+                    _preview.Lines.Length + " 行" + (entry.MatchLine > 0 ? "；匹配第 " + entry.MatchLine + " 行" : String.Empty) + "）";
             }
             catch (Exception ex) { _preview.Text = "读取文件失败：" + ex.Message; }
         }
