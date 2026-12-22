@@ -258,8 +258,8 @@ namespace LocalHarness.Windows
                             _policy.RejectReparsePoints(sources[i]);
                             if (File.Exists(targets[i]) && !File.Exists(sources[i]))
                                 File.Move(targets[i], sources[i]);
-                            else if (File.Exists(targets[i]) || File.Exists(sources[i]))
-                                throw new IOException("源/目标状态不符合安全回滚条件。");
+                            else if (!File.Exists(sources[i]) || File.Exists(targets[i]))
+                                throw new IOException("源/目标状态不符合安全回滚条件，文件可能已被外部移动或替换。");
                         }
                         catch (Exception rollbackError)
                         {
