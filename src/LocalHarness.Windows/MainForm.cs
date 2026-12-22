@@ -1189,29 +1189,6 @@ namespace LocalHarness.Windows
                 value.Substring(0, limit) + Environment.NewLine + "...(预览截断)";
         }
 
-        private static string BuildTaskPrompt(string task)
-        {
-            StringBuilder prompt = new StringBuilder();
-            prompt.AppendLine(task);
-            prompt.AppendLine();
-            prompt.AppendLine("【LocalHarness 本机命令申请协议】");
-            prompt.AppendLine("如果完成任务确实需要在本机运行命令，请不要声称已经执行；请在回复中输出以下结构化申请，LocalHarness 会逐条展示给用户审批。");
-            prompt.AppendLine("<<<LOCALHARNESS_COMMAND");
-            prompt.AppendLine("id: 唯一编号");
-            prompt.AppendLine("executable: 程序名或可执行文件完整路径");
-            prompt.AppendLine("working_directory: 已存在的绝对工作目录");
-            prompt.AppendLine("arguments:");
-            prompt.AppendLine("  - 参数一");
-            prompt.AppendLine("  - 参数二");
-            prompt.AppendLine("timeout_seconds: 120");
-            prompt.AppendLine("reason: 申请执行的目的");
-            prompt.AppendLine("<<<END_LOCALHARNESS_COMMAND>>>");
-            prompt.AppendLine("每个参数必须单独列出，不要把整条命令拼接到 executable。超时时间为 1 到 600 秒。");
-            prompt.AppendLine("如果不需要本机命令，则正常回答，不要输出命令申请块。");
-            prompt.AppendLine("当前版本执行后不会自动把结果反馈给你；请勿假设命令已执行，等待用户提供结果。");
-            return prompt.ToString();
-        }
-
         private void CancelTask(object sender, EventArgs e)
         {
             if (_taskCts != null)
