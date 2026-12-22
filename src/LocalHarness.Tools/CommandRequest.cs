@@ -42,11 +42,11 @@ namespace LocalHarness.Tools
     public sealed class CommandRequestParser
     {
         private static readonly Regex Blocks = new Regex(
-            @"<<<LOCALHARNESS_COMMAND\\b(?<body>[\\s\\S]*?)<<<END_LOCALHARNESS_COMMAND>>>",
+            @"<<<LOCALHARNESS_COMMAND\b(?<body>[\s\S]*?)<<<END_LOCALHARNESS_COMMAND>>>",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly Regex Fields = new Regex(
-            @"(?:^|\\s)(?<key>id|executable|working_directory|arguments|timeout_seconds|reason)\\s*:",
+            @"(?:^|\s)(?<key>id|executable|working_directory|arguments|timeout_seconds|reason)\s*:",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public IList<CommandRequest> Parse(string assistantReply)
@@ -96,14 +96,14 @@ namespace LocalHarness.Tools
                 if (values.TryGetValue("arguments", out argumentsText) &&
                     !String.IsNullOrWhiteSpace(argumentsText))
                 {
-                    string[] lines = argumentsText.Replace("\\r\\n", "\\n").Replace("\\r", "\\n").Split('\\n');
+                    string[] lines = argumentsText.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n');
                     foreach (string rawLine in lines)
                     {
                         string line = rawLine.Trim();
                         if (line.Length == 0 || line == "`" || line == "```") continue;
                         if (line.StartsWith("- ", StringComparison.Ordinal))
                             request.Arguments.Add(Unquote(TrimMarkdownDelimiters(line.Substring(2).Trim())));
-                        else if (line.StartsWith("-\\t", StringComparison.Ordinal))
+                        else if (line.StartsWith("-\t", StringComparison.Ordinal))
                             request.Arguments.Add(Unquote(TrimMarkdownDelimiters(line.Substring(2).Trim())));
                         else
                             throw new FormatException("COMMAND_ARGUMENTS_MUST_BE_LIST: " + line);
@@ -127,9 +127,9 @@ namespace LocalHarness.Tools
         private static string TrimMarkdownDelimiters(string value)
         {
             string result = (value ?? String.Empty).Trim();
-            while (result.Length > 0 && (result[0] == '`' || result[0] == '\\'' ))
+            while (result.Length > 0 && (result[0] == '`' || result[0] == '\'' ))
                 result = result.Substring(1).TrimStart();
-            while (result.Length > 0 && (result[result.Length - 1] == '`' || result[result.Length - 1] == '\\'' ))
+            while (result.Length > 0 && (result[result.Length - 1] == '`' || result[result.Length - 1] == '\'' ))
                 result = result.Substring(0, result.Length - 1).TrimEnd();
             return result;
         }
@@ -139,7 +139,7 @@ namespace LocalHarness.Tools
             if (String.IsNullOrWhiteSpace(request.Id) || request.Id.Length > 80)
                 throw new FormatException("COMMAND_ID_REQUIRED");
             if (String.IsNullOrWhiteSpace(request.Executable) || request.Executable.Length > 260 ||
-                request.Executable.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0)
+                request.Executable.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
                 throw new FormatException("COMMAND_EXECUTABLE_INVALID");
             if (String.IsNullOrWhiteSpace(request.WorkingDirectory) || request.WorkingDirectory.Length > 1024)
                 throw new FormatException("COMMAND_WORKING_DIRECTORY_REQUIRED");
@@ -150,7 +150,7 @@ namespace LocalHarness.Tools
             foreach (string argument in request.Arguments)
             {
                 if (argument == null || argument.Length > 8192 ||
-                    argument.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0)
+                    argument.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
                     throw new FormatException("COMMAND_ARGUMENT_INVALID");
             }
             if (String.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 1000)
@@ -161,7 +161,7 @@ namespace LocalHarness.Tools
         {
             if (value == null || value.Length < 2) return value ?? String.Empty;
             if ((value[0] == '"' && value[value.Length - 1] == '"') ||
-                (value[0] == '\\'' && value[value.Length - 1] == '\\''))
+                (value[0] == '\'' && value[value.Length - 1] == '\''))
                 return value.Substring(1, value.Length - 2);
             return value;
         }
