@@ -32,7 +32,10 @@ namespace LocalHarness.Windows
         private readonly Label _status;
         private string _workspace;
         private readonly string _workspaceSettingsFile;
-        private readonly CheckBox _sessionAutoApproveCheckBox;
+        private readonly Button _autoApprovalSettingsButton;
+        private bool _autoApproveL0;
+        private bool _autoApproveL1;
+        private bool _autoApproveL2;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
         private readonly Button _settingsButton;
@@ -115,16 +118,11 @@ namespace LocalHarness.Windows
             _taskInput.KeyDown += TaskInput_KeyDown;
             _taskInput.Dock = DockStyle.Fill;
             _taskInput.MaxLength = 50000;
-            _sessionAutoApproveCheckBox = new CheckBox();
-            _sessionAutoApproveCheckBox.Text = "会话自动审批（标准权限）";
-            _sessionAutoApproveCheckBox.AutoSize = true;
-            _sessionAutoApproveCheckBox.Margin = new Padding(8, 8, 4, 3);
-            _sessionAutoApproveCheckBox.Checked = false;
-            _sessionAutoApproveCheckBox.CheckedChanged += SessionAutoApprove_CheckedChanged;
+            _autoApprovalSettingsButton = MakeButton("自动审批策略", OpenAutoApprovalSettings);
             ToolTip autoApproveTip = new ToolTip();
-            autoApproveTip.SetToolTip(_sessionAutoApproveCheckBox,
-                "默认关闭。开启后，本次程序会话中 GPT 提交的命令将自动批准并以当前 Windows 用户权限执行，包括文件修改和删除；不会自动提权。");
-            bar.Controls.Add(_sessionAutoApproveCheckBox);
+            autoApproveTip.SetToolTip(_autoApprovalSettingsButton,
+                "配置本次程序会话的 L0/L1/L2 自动审批级别；关闭程序后全部恢复关闭。");
+            bar.Controls.Add(_autoApprovalSettingsButton);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 175;
             _sendTaskButton.Enabled = false;
@@ -1090,11 +1088,22 @@ namespace LocalHarness.Windows
             return content;
         }
 
-        private void SessionAutoApprove_CheckedChanged(object sender, EventArgs e)
+        private void OpenAutoApprovalSettings(object sender, EventArgs e)
         {
-            Log(_sessionAutoApproveCheckBox.Checked
-                ? "已启用会话级标准权限自动审批；GPT 命令将以当前 Windows 用户权限自动执行。"
-                : "已关闭会话自动审批；后续命令恢复逐条人工审批。");
+            using (CommandAutoApprovalSettingsForm dialog =
+                new CommandAutoApprovalSettingsForm(_autoApproveL0, _autoApproveL1, _autoApproveL2))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                _autoApproveL0 = dialog.EnableL0;
+                _autoApproveL1 = dialog.EnableL1;
+                _autoApproveL2 = dialog.EnableL2;
+                Log("已更新本次会话自动审批策略：L0=" + _autoApproveL0 +
+                    "，L1=" + _autoApproveL1 + "，L2=" + _autoApproveL2 +
+                    "。未命中白名单的命令仍逐条审批。");
+                _autoApprovalSettingsButton.Text = "自动审批策略（" +
+                    (_autoApproveL0 ? "0" : "") + (_autoApproveL1 ? "1" : "") +
+                    (_autoApproveL2 ? "2" : "") + "）";
+            }
         }
 
         private void TaskInput_KeyDown(object sender, KeyEventArgs e)
@@ -1230,13 +1239,25 @@ namespace LocalHarness.Windows
 
                     CommandExecutionResult commandResult = null;
                     string approvalStatus;
-                    if (_sessionAutoApproveCheckBox.Checked)
+                    CommandAutoApprovalDecision autoDecision =
+                        CommandAutoApprovalPolicy.Evaluate(request, _workspace);
+                    bool autoApproved =
+                        autoDecision.IsEligible &&
+                        ((autoDecision.Level == CommandRiskLevel.L0 && _autoApproveL0) ||
+                         (autoDecision.Level == CommandRiskLevel.L1 && _autoApproveL1) ||
+                         (autoDecision.Level == CommandRiskLevel.L2 && _autoApproveL2));
+                    if (autoApproved)
                     {
-                        approvalStatus = "自动批准（会话级标准权限）";
-                        Log("会话自动审批已生效，自动批准命令：" + request.Id + " | " + request.Executable);
+                        approvalStatus = "自动批准 " + autoDecision.Level + "（" + autoDecision.Reason + "）";
+                        Log("命中自动审批规则：" + approvalStatus + "；命令=" +
+                            request.Id + " | " + request.Executable);
                     }
                     else
                     {
+                        if (autoDecision.IsEligible)
+                            Log("命令符合 " + autoDecision.Level + " 候选规则，但该级别未启用；转人工审批。");
+                        else
+                            Log("命令未命中自动审批白名单，转人工审批：" + autoDecision.Reason);
                         using (CommandApprovalForm approval = new CommandApprovalForm(request))
                         {
                             if (approval.ShowDialog(this) != DialogResult.OK)
@@ -1248,8 +1269,6 @@ namespace LocalHarness.Windows
                             {
                                 approvalStatus = "用户批准";
                                 Log("用户批准命令：" + request.Id + " | " + request.Executable);
-                                if (approval.EnableSessionAutoApprove)
-                                    _sessionAutoApproveCheckBox.Checked = true;
                             }
                         }
                     }
