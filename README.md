@@ -50,7 +50,7 @@ Only text files with approved extensions are accepted. Paths are resolved inside
 
 ## Edge startup
 
-The desktop toolbar provides **一键启动 Edge** and **设置浏览器目录**.
+The desktop toolbar provides **一键启动 Edge**. Workspace, Edge user-data, and log-directory configuration are grouped under **设置**.
 
 - Browser executable: `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
 - Default dedicated user-data directory: `%LOCALAPPDATA%\LocalHarness\ChromeProfile` (for the default Windows account path, `C:\Users\asc\AppData\Local\LocalHarness\ChromeProfile`).
@@ -61,7 +61,7 @@ The dedicated profile keeps this automation session separate from the user's nor
 
 ## Application logs
 
-- Open **设置日志目录** to choose where the application writes its text logs.
+- Open **设置 → 日志保存目录** to choose where the application writes its text logs.
 - Default directory: `%LOCALAPPDATA%\LocalHarness\Logs`.
 - Logs are appended to a daily file named `LocalHarness-yyyyMMdd.log` using UTF-8 without a BOM.
 - The selected directory is saved in `%LOCALAPPDATA%\LocalHarness\log-directory.path` and remains in effect after restarting the app.
