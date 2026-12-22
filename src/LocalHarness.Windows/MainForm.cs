@@ -33,6 +33,8 @@ namespace LocalHarness.Windows
         private readonly Button _workspaceButton;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
+        private readonly string _edgeProfileSettingsFile;
+        private string _edgeProfileDirectory;
         private readonly Button _connectButton;
         private readonly Button _refreshButton;
         private readonly Button _disconnectButton;
@@ -66,6 +68,8 @@ namespace LocalHarness.Windows
             string appDataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness");
             Directory.CreateDirectory(appDataDirectory);
             _workspaceSettingsFile = Path.Combine(appDataDirectory, "workspace.path");
+            _edgeProfileSettingsFile = Path.Combine(appDataDirectory, "edge-profile.path");
+            _edgeProfileDirectory = LoadEdgeProfileDirectory(_edgeProfileSettingsFile, appDataDirectory);
             _workspace = LoadWorkspacePath(_workspaceSettingsFile);
             if (String.IsNullOrWhiteSpace(_workspace))
                 _workspace = Path.Combine(appDataDirectory, "Workspace");
@@ -93,6 +97,8 @@ namespace LocalHarness.Windows
             bar.Controls.Add(MakeButton("打开工作区", OpenWorkspace));
             bar.Controls.Add(MakeButton("文件管理", OpenWorkspaceExplorer));
             bar.Controls.Add(MakeButton("Git 状态", OpenGitIntegration));
+            bar.Controls.Add(MakeButton("一键启动 Edge", LaunchEdge));
+            bar.Controls.Add(MakeButton("设置浏览器目录", SetEdgeProfileDirectory));
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
@@ -336,6 +342,95 @@ namespace LocalHarness.Windows
                 MessageBox.Show(this, "无法打开 Git 集成窗口：\r\n" + ex.Message, "操作失败",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private static string LoadEdgeProfileDirectory(string settingsFile, string appDataDirectory)
+        {
+            string defaultDirectory = Path.Combine(appDataDirectory, "ChromeProfile");
+            try
+            {
+                if (!File.Exists(settingsFile)) return defaultDirectory;
+                string configured = File.ReadAllText(settingsFile, Encoding.UTF8).Trim();
+                if (String.IsNullOrWhiteSpace(configured) || !Path.IsPathRooted(configured))
+                    return defaultDirectory;
+                return Path.GetFullPath(configured);
+            }
+            catch { return defaultDirectory; }
+        }
+
+        private void SetEdgeProfileDirectory(object sender, EventArgs e)
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "选择 Edge 专用用户数据目录。LocalHarness 将使用该目录启动独立浏览器配置，不会修改 Edge 默认个人配置。";
+                dialog.ShowNewFolderButton = true;
+                dialog.SelectedPath = _edgeProfileDirectory;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+                string selected = Path.GetFullPath(dialog.SelectedPath);
+                string temporary = _edgeProfileSettingsFile + ".tmp";
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(_edgeProfileSettingsFile));
+                    File.WriteAllText(temporary, selected, new UTF8Encoding(true));
+                    if (File.Exists(_edgeProfileSettingsFile))
+                        File.Replace(temporary, _edgeProfileSettingsFile, null);
+                    else
+                        File.Move(temporary, _edgeProfileSettingsFile);
+                    _edgeProfileDirectory = selected;
+                    Log("Edge 专用用户目录已保存：" + _edgeProfileDirectory);
+                    _status.Text = "状态：浏览器目录设置已保存";
+                }
+                catch (Exception ex)
+                {
+                    try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+                    Log("保存 Edge 用户目录失败：" + ex.Message);
+                    MessageBox.Show(this, "无法保存浏览器目录：\\r\\n" + ex.Message, "设置失败",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void LaunchEdge(object sender, EventArgs e)
+        {
+            const string edgeExecutable = @"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+            try
+            {
+                if (!File.Exists(edgeExecutable))
+                {
+                    MessageBox.Show(this, "找不到 Microsoft Edge：\\r\\n" + edgeExecutable, "浏览器不存在",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Log("启动 Edge 失败：找不到浏览器程序 " + edgeExecutable);
+                    return;
+                }
+
+                Directory.CreateDirectory(_edgeProfileDirectory);
+                ProcessStartInfo start = new ProcessStartInfo();
+                start.FileName = edgeExecutable;
+                start.UseShellExecute = false;
+                start.Arguments = "--remote-debugging-port=9222 --user-data-dir=" + QuoteProcessArgument(_edgeProfileDirectory) +
+                    " --no-first-run --no-default-browser-check https://chatgpt.com/";
+                Process process = Process.Start(start);
+                if (process == null)
+                    throw new InvalidOperationException("Windows 未返回浏览器进程。");
+
+                Log("已请求启动 Microsoft Edge。");
+                Log("浏览器程序：" + edgeExecutable);
+                Log("专用用户目录：" + _edgeProfileDirectory);
+                Log("CDP 调试端口：127.0.0.1:9222");
+                _status.Text = "状态：已启动 Edge（等待浏览器就绪）";
+            }
+            catch (Exception ex)
+            {
+                Log("启动 Edge 失败：" + ex.Message);
+                MessageBox.Show(this, "启动 Edge 失败：\\r\\n" + ex.Message, "启动失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string QuoteProcessArgument(string value)
+        {
+            return "\\"" + (value ?? String.Empty).Replace("\\", "\\\\").Replace("\\"", "\\\\\\"") + "\\"";
         }
 
         private async void CheckEdge(object sender, EventArgs e)
