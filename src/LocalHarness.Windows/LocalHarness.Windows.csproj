@@ -26,6 +26,7 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Net.Http" />
@@ -59,6 +60,11 @@
     <Compile Include="WorkspaceBackupForm.cs" />
     <Compile Include="GitIntegrationForm.cs" />
     <Compile Include="CommandApprovalForm.cs" />
+    <Compile Include="CommandAutoApprovalPolicy.cs" />
+    <Compile Include="CommandAutoApprovalSettingsForm.cs" />
+    <Compile Include="CommandHistoryForm.cs" />
+    <Compile Include="SettingsForm.cs" />
+    <Compile Include="TaskTemplateForm.cs" />
     <Compile Include="CommandSystemPrompt.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

@@ -50,11 +50,48 @@ Only text files with approved extensions are accepted. Paths are resolved inside
 
 ## Edge startup
 
-Start Edge with a dedicated profile and local debugging port, then sign in normally:
+The desktop toolbar provides **一键启动 Edge**. Workspace, Edge user-data, and log-directory configuration are grouped under **设置**.
 
-```powershell
-msedge.exe --remote-debugging-port=9222 --user-data-dir="%LOCALAPPDATA%\\LocalHarness\\EdgeProfile" https://chatgpt.com/
-```
+- Browser executable: `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
+- Default dedicated user-data directory: `%LOCALAPPDATA%\LocalHarness\ChromeProfile` (for the default Windows account path, `C:\Users\asc\AppData\Local\LocalHarness\ChromeProfile`).
+- A custom user-data directory can be selected and is saved in `%LOCALAPPDATA%\LocalHarness\edge-profile.path`.
+- Startup opens ChatGPT and enables the CDP endpoint on `127.0.0.1:9222`. Sign in normally in the opened browser profile.
+
+The dedicated profile keeps this automation session separate from the user's normal Edge profile. The app does not copy cookies or credentials from another browser profile.
+
+## Application logs
+
+- Open **设置 → 日志保存目录** to choose where the application writes its text logs.
+- Default directory: `%LOCALAPPDATA%\LocalHarness\Logs`.
+- Logs are appended to a daily file named `LocalHarness-yyyyMMdd.log` using UTF-8 without a BOM.
+- The selected directory is saved in `%LOCALAPPDATA%\LocalHarness\log-directory.path` and remains in effect after restarting the app.
+- Changing the directory does not move or delete existing log files. **清空日志** clears only the on-screen log view; it does not delete the disk log.
+- If disk logging fails, the app keeps displaying messages in the on-screen log and reports the write failure there.
+
+## Task templates
+
+- Open **任务模板** from the main toolbar to save, edit, delete, import, export, and reuse task text.
+- Templates are stored as XML in `%LOCALAPPDATA%\\LocalHarness\\task-templates.xml`; up to 100 templates are supported, with each task limited to 50,000 characters.
+- Export writes the current template collection to an XML file. Import validates the file before changing the collection, rejects files over 5 MB, skips case-insensitive duplicate names, and requires confirmation before merging new templates.
+- Loading a template only fills the task input box. It does not send the task, run a command, or bypass command approval.
+
+## Session auto-approval levels
+
+- Open **自动审批策略** to independently enable L0 (read-only queries), L1 (workspace build/test and Git staging), L2 (workspace cleanup/restore), and L3 (ordinary Git queries/staging and .NET build/test under non-protected directories in the current user's profile) for the current application session.
+- All levels are disabled by default and reset when LocalHarness exits. Commands are auto-approved only when a local allowlist matches the Git/.NET executable type, argument pattern, real working directory, target paths, and enabled risk level; tool installation location is not used as an approval boundary.
+- L0-L2 remain workspace-scoped. L3 is limited to the current user's profile and rejects AppData, credential/key stores, reparse points, the profile root itself, other users' profiles, and system/program locations.
+- Unknown executables, shell/script hosts, Git clean/restore outside the workspace, .NET clean outside the workspace, system configuration, registry changes, installation/download, privilege elevation, and security-protection changes are never auto-approved by these levels.
+- L1/L3 build/test commands may execute project-defined build targets. L2 cleanup/restore commands may remove uncommitted workspace content. L3 does not turn the command runner into a general-purpose shell or an OS sandbox.
+- Every automatic approval is recorded in **命令历史** with its level and matched-rule reason. Commands that do not match a rule continue to require individual approval.
+
+## Command history
+
+- Open **命令历史** from the main toolbar to review command requests handled during the current application session.
+- Search by command ID, executable, working directory, arguments, approval status, failure text, or captured stdout/stderr.
+- Inspect each record's approval status, exit code, duration, timeout/cancellation state, and captured output.
+- Copy the command request details or the full selected record. Arguments are displayed separately and are not presented as a shell command line.
+- History is session-only and is cleared when LocalHarness exits. It is capped at the latest 100 records, with captured stdout/stderr limited per record to bound memory use.
+- Viewing or copying history never re-executes a command and does not change the existing approval workflow.
 
 ## Safety
 

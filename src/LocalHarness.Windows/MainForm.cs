@@ -19,6 +19,9 @@ namespace LocalHarness.Windows
     public sealed class MainForm : Form
     {
         private readonly TextBox _log;
+        private readonly string _logDirectorySettingsFile;
+        private string _logDirectory;
+        private bool _fileLogErrorShown;
         private readonly RichTextBox _latestReply;
         private readonly WebView2 _replyBrowser;
         private bool _replyBrowserReady;
@@ -29,10 +32,16 @@ namespace LocalHarness.Windows
         private readonly Label _status;
         private string _workspace;
         private readonly string _workspaceSettingsFile;
-        private readonly CheckBox _sessionAutoApproveCheckBox;
-        private readonly Button _workspaceButton;
+        private readonly Button _autoApprovalSettingsButton;
+        private bool _autoApproveL0;
+        private bool _autoApproveL1;
+        private bool _autoApproveL2;
+        private bool _autoApproveL3;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
+        private readonly Button _settingsButton;
+        private readonly string _edgeProfileSettingsFile;
+        private string _edgeProfileDirectory;
         private readonly Button _connectButton;
         private readonly Button _refreshButton;
         private readonly Button _disconnectButton;
@@ -49,6 +58,7 @@ namespace LocalHarness.Windows
         private CancellationTokenSource _taskCts;
         private readonly SplitContainer _mainSplit;
         private readonly Button _toggleLogButton;
+        private readonly List<CommandHistoryEntry> _commandHistory = new List<CommandHistoryEntry>();
 
         private sealed class RenderedCodeBlock
         {
@@ -66,6 +76,10 @@ namespace LocalHarness.Windows
             string appDataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness");
             Directory.CreateDirectory(appDataDirectory);
             _workspaceSettingsFile = Path.Combine(appDataDirectory, "workspace.path");
+            _edgeProfileSettingsFile = Path.Combine(appDataDirectory, "edge-profile.path");
+            _logDirectorySettingsFile = Path.Combine(appDataDirectory, "log-directory.path");
+            _logDirectory = LoadLogDirectory(_logDirectorySettingsFile, appDataDirectory);
+            _edgeProfileDirectory = LoadEdgeProfileDirectory(_edgeProfileSettingsFile, appDataDirectory);
             _workspace = LoadWorkspacePath(_workspaceSettingsFile);
             if (String.IsNullOrWhiteSpace(_workspace))
                 _workspace = Path.Combine(appDataDirectory, "Workspace");
@@ -77,9 +91,6 @@ namespace LocalHarness.Windows
             bar.Height = 82;
             bar.Padding = new Padding(8, 7, 8, 4);
             bar.WrapContents = true;
-            _workspaceButton = MakeButton("设置工作区", SetWorkspace);
-            _workspaceButton.Width = 110;
-            bar.Controls.Add(_workspaceButton);
             _workspaceLabel = new Label();
             _workspaceLabel.AutoSize = false;
             _workspaceLabel.AutoEllipsis = true;
@@ -93,9 +104,14 @@ namespace LocalHarness.Windows
             bar.Controls.Add(MakeButton("打开工作区", OpenWorkspace));
             bar.Controls.Add(MakeButton("文件管理", OpenWorkspaceExplorer));
             bar.Controls.Add(MakeButton("Git 状态", OpenGitIntegration));
+            _settingsButton = MakeButton("设置", OpenSettings);
+            bar.Controls.Add(_settingsButton);
+            bar.Controls.Add(MakeButton("一键启动 Edge", LaunchEdge));
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
+            bar.Controls.Add(MakeButton("命令历史", OpenCommandHistory));
+            bar.Controls.Add(MakeButton("任务模板", OpenTaskTemplates));
             _taskInput = new TextBox();
             _taskInput.Multiline = true;
             _taskInput.AcceptsReturn = true;
@@ -103,16 +119,11 @@ namespace LocalHarness.Windows
             _taskInput.KeyDown += TaskInput_KeyDown;
             _taskInput.Dock = DockStyle.Fill;
             _taskInput.MaxLength = 50000;
-            _sessionAutoApproveCheckBox = new CheckBox();
-            _sessionAutoApproveCheckBox.Text = "会话自动审批（标准权限）";
-            _sessionAutoApproveCheckBox.AutoSize = true;
-            _sessionAutoApproveCheckBox.Margin = new Padding(8, 8, 4, 3);
-            _sessionAutoApproveCheckBox.Checked = false;
-            _sessionAutoApproveCheckBox.CheckedChanged += SessionAutoApprove_CheckedChanged;
+            _autoApprovalSettingsButton = MakeButton("自动审批策略", OpenAutoApprovalSettings);
             ToolTip autoApproveTip = new ToolTip();
-            autoApproveTip.SetToolTip(_sessionAutoApproveCheckBox,
-                "默认关闭。开启后，本次程序会话中 GPT 提交的命令将自动批准并以当前 Windows 用户权限执行，包括文件修改和删除；不会自动提权。");
-            bar.Controls.Add(_sessionAutoApproveCheckBox);
+            autoApproveTip.SetToolTip(_autoApprovalSettingsButton,
+                "配置本次程序会话的 L0/L1/L2/L3 自动审批级别；关闭程序后全部恢复关闭。");
+            bar.Controls.Add(_autoApprovalSettingsButton);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 175;
             _sendTaskButton.Enabled = false;
@@ -336,6 +347,159 @@ namespace LocalHarness.Windows
                 MessageBox.Show(this, "无法打开 Git 集成窗口：\r\n" + ex.Message, "操作失败",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private void OpenSettings(object sender, EventArgs e)
+        {
+            using (SettingsForm dialog = new SettingsForm(
+                SetWorkspace, SetEdgeProfileDirectory, SetLogDirectory))
+            {
+                dialog.ShowDialog(this);
+            }
+        }
+
+        private static string LoadLogDirectory(string settingsFile, string appDataDirectory)
+        {
+            string defaultDirectory = Path.Combine(appDataDirectory, "Logs");
+            try
+            {
+                if (!File.Exists(settingsFile)) return defaultDirectory;
+                string configured = File.ReadAllText(settingsFile, Encoding.UTF8).Trim();
+                if (String.IsNullOrWhiteSpace(configured) || !Path.IsPathRooted(configured))
+                    return defaultDirectory;
+                return Path.GetFullPath(configured);
+            }
+            catch { return defaultDirectory; }
+        }
+
+        private void SetLogDirectory(object sender, EventArgs e)
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "选择 LocalHarness 日志文件保存目录。日志将按日期写入文本文件；不会移动或删除原有日志。";
+                dialog.ShowNewFolderButton = true;
+                dialog.SelectedPath = Directory.Exists(_logDirectory) ? _logDirectory :
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+                string selected = Path.GetFullPath(dialog.SelectedPath);
+                string temporary = _logDirectorySettingsFile + ".tmp";
+                try
+                {
+                    Directory.CreateDirectory(selected);
+                    string probe = Path.Combine(selected, ".localharness-log-write-test-" + Guid.NewGuid().ToString("N") + ".tmp");
+                    File.WriteAllText(probe, "write test", new UTF8Encoding(false));
+                    File.Delete(probe);
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(_logDirectorySettingsFile));
+                    File.WriteAllText(temporary, selected, new UTF8Encoding(true));
+                    if (File.Exists(_logDirectorySettingsFile))
+                        File.Replace(temporary, _logDirectorySettingsFile, null);
+                    else
+                        File.Move(temporary, _logDirectorySettingsFile);
+
+                    _logDirectory = selected;
+                    _fileLogErrorShown = false;
+                    Log("日志目录已更新并保存：" + _logDirectory);
+                    _status.Text = "状态：日志目录设置已保存";
+                }
+                catch (Exception ex)
+                {
+                    try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+                    Log("设置日志目录失败：" + ex.Message);
+                    MessageBox.Show(this, "无法设置日志目录：\r\n" + ex.Message, "设置失败",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private static string LoadEdgeProfileDirectory(string settingsFile, string appDataDirectory)
+        {
+            string defaultDirectory = Path.Combine(appDataDirectory, "ChromeProfile");
+            try
+            {
+                if (!File.Exists(settingsFile)) return defaultDirectory;
+                string configured = File.ReadAllText(settingsFile, Encoding.UTF8).Trim();
+                if (String.IsNullOrWhiteSpace(configured) || !Path.IsPathRooted(configured))
+                    return defaultDirectory;
+                return Path.GetFullPath(configured);
+            }
+            catch { return defaultDirectory; }
+        }
+
+        private void SetEdgeProfileDirectory(object sender, EventArgs e)
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "选择 Edge 专用用户数据目录。LocalHarness 将使用该目录启动独立浏览器配置，不会修改 Edge 默认个人配置。";
+                dialog.ShowNewFolderButton = true;
+                dialog.SelectedPath = _edgeProfileDirectory;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+                string selected = Path.GetFullPath(dialog.SelectedPath);
+                string temporary = _edgeProfileSettingsFile + ".tmp";
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(_edgeProfileSettingsFile));
+                    File.WriteAllText(temporary, selected, new UTF8Encoding(true));
+                    if (File.Exists(_edgeProfileSettingsFile))
+                        File.Replace(temporary, _edgeProfileSettingsFile, null);
+                    else
+                        File.Move(temporary, _edgeProfileSettingsFile);
+                    _edgeProfileDirectory = selected;
+                    Log("Edge 专用用户目录已保存：" + _edgeProfileDirectory);
+                    _status.Text = "状态：浏览器目录设置已保存";
+                }
+                catch (Exception ex)
+                {
+                    try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+                    Log("保存 Edge 用户目录失败：" + ex.Message);
+                    MessageBox.Show(this, "无法保存浏览器目录：\r\n" + ex.Message, "设置失败",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void LaunchEdge(object sender, EventArgs e)
+        {
+            const string edgeExecutable = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+            try
+            {
+                if (!File.Exists(edgeExecutable))
+                {
+                    MessageBox.Show(this, "找不到 Microsoft Edge：\r\n" + edgeExecutable, "浏览器不存在",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Log("启动 Edge 失败：找不到浏览器程序 " + edgeExecutable);
+                    return;
+                }
+
+                Directory.CreateDirectory(_edgeProfileDirectory);
+                ProcessStartInfo start = new ProcessStartInfo();
+                start.FileName = edgeExecutable;
+                start.UseShellExecute = false;
+                start.Arguments = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir=" + QuoteProcessArgument(_edgeProfileDirectory) +
+                    " --no-first-run --no-default-browser-check https://chatgpt.com/";
+                Process process = Process.Start(start);
+                if (process == null)
+                    throw new InvalidOperationException("Windows 未返回浏览器进程。");
+
+                Log("已请求启动 Microsoft Edge。");
+                Log("浏览器程序：" + edgeExecutable);
+                Log("专用用户目录：" + _edgeProfileDirectory);
+                Log("CDP 调试端口：127.0.0.1:9222");
+                _status.Text = "状态：已启动 Edge（等待浏览器就绪）";
+            }
+            catch (Exception ex)
+            {
+                Log("启动 Edge 失败：" + ex.Message);
+                MessageBox.Show(this, "启动 Edge 失败：\r\n" + ex.Message, "启动失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string QuoteProcessArgument(string value)
+        {
+            return "\"" + (value ?? String.Empty).Replace("\"", "\\\"") + "\"";
         }
 
         private async void CheckEdge(object sender, EventArgs e)
@@ -925,11 +1089,23 @@ namespace LocalHarness.Windows
             return content;
         }
 
-        private void SessionAutoApprove_CheckedChanged(object sender, EventArgs e)
+        private void OpenAutoApprovalSettings(object sender, EventArgs e)
         {
-            Log(_sessionAutoApproveCheckBox.Checked
-                ? "已启用会话级标准权限自动审批；GPT 命令将以当前 Windows 用户权限自动执行。"
-                : "已关闭会话自动审批；后续命令恢复逐条人工审批。");
+            using (CommandAutoApprovalSettingsForm dialog =
+                new CommandAutoApprovalSettingsForm(_autoApproveL0, _autoApproveL1, _autoApproveL2, _autoApproveL3))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                _autoApproveL0 = dialog.EnableL0;
+                _autoApproveL1 = dialog.EnableL1;
+                _autoApproveL2 = dialog.EnableL2;
+                _autoApproveL3 = dialog.EnableL3;
+                Log("已更新本次会话自动审批策略：L0=" + _autoApproveL0 +
+                    "，L1=" + _autoApproveL1 + "，L2=" + _autoApproveL2 + "，L3=" + _autoApproveL3 +
+                    "。未命中白名单的命令仍逐条审批。");
+                _autoApprovalSettingsButton.Text = "自动审批策略（" +
+                    (_autoApproveL0 ? "0" : "") + (_autoApproveL1 ? "1" : "") +
+                    (_autoApproveL2 ? "2" : "") + (_autoApproveL3 ? "3" : "") + "）";
+            }
         }
 
         private void TaskInput_KeyDown(object sender, KeyEventArgs e)
@@ -1012,7 +1188,7 @@ namespace LocalHarness.Windows
             _connectButton.Enabled = false;
             _refreshButton.Enabled = false;
             _disconnectButton.Enabled = false;
-            _workspaceButton.Enabled = false;
+            _settingsButton.Enabled = false;
             _status.Text = "状态：正在等待 ChatGPT 回复";
             try
             {
@@ -1065,13 +1241,26 @@ namespace LocalHarness.Windows
 
                     CommandExecutionResult commandResult = null;
                     string approvalStatus;
-                    if (_sessionAutoApproveCheckBox.Checked)
+                    CommandAutoApprovalDecision autoDecision =
+                        CommandAutoApprovalPolicy.Evaluate(request, _workspace);
+                    bool autoApproved =
+                        autoDecision.IsEligible &&
+                        ((autoDecision.Level == CommandRiskLevel.L0 && _autoApproveL0) ||
+                         (autoDecision.Level == CommandRiskLevel.L1 && _autoApproveL1) ||
+                         (autoDecision.Level == CommandRiskLevel.L2 && _autoApproveL2) ||
+                         (autoDecision.Level == CommandRiskLevel.L3 && _autoApproveL3));
+                    if (autoApproved)
                     {
-                        approvalStatus = "自动批准（会话级标准权限）";
-                        Log("会话自动审批已生效，自动批准命令：" + request.Id + " | " + request.Executable);
+                        approvalStatus = "自动批准 " + autoDecision.Level + "（" + autoDecision.Reason + "）";
+                        Log("命中自动审批规则：" + approvalStatus + "；命令=" +
+                            request.Id + " | " + request.Executable);
                     }
                     else
                     {
+                        if (autoDecision.IsEligible)
+                            Log("命令符合 " + autoDecision.Level + " 候选规则，但该级别未启用；转人工审批。");
+                        else
+                            Log("命令未命中自动审批白名单，转人工审批：" + autoDecision.Reason);
                         using (CommandApprovalForm approval = new CommandApprovalForm(request))
                         {
                             if (approval.ShowDialog(this) != DialogResult.OK)
@@ -1083,20 +1272,27 @@ namespace LocalHarness.Windows
                             {
                                 approvalStatus = "用户批准";
                                 Log("用户批准命令：" + request.Id + " | " + request.Executable);
-                                if (approval.EnableSessionAutoApprove)
-                                    _sessionAutoApproveCheckBox.Checked = true;
                             }
                         }
                     }
 
                     if (approvalStatus != "用户拒绝")
                     {
-                        commandResult = await new CommandExecutor().ExecuteAsync(
-                            request, cts.Token,
-                            delegate(CommandOutputLine line)
-                            {
-                                Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
-                            });
+                        try
+                        {
+                            commandResult = await new CommandExecutor().ExecuteAsync(
+                                request, cts.Token,
+                                delegate(CommandOutputLine line)
+                                {
+                                    Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
+                                });
+                            AddCommandHistory(request, approvalStatus, commandResult, null);
+                        }
+                        catch (Exception commandError)
+                        {
+                            AddCommandHistory(request, approvalStatus, null, commandError.Message);
+                            throw;
+                        }
 
                         Log("命令执行结束：" + request.Id +
                             "，退出代码=" + commandResult.ExitCode +
@@ -1125,6 +1321,9 @@ namespace LocalHarness.Windows
                             Log("命令执行成功：" + request.Id);
                         }
                     }
+
+                    if (approvalStatus == "用户拒绝")
+                        AddCommandHistory(request, approvalStatus, null, null);
 
                     // 每条命令（包括被拒绝的申请）都单独反馈，GPT 据此决定是否继续。
                     string feedbackMessage = CommandSystemPrompt.BuildCommandFeedback(
@@ -1231,7 +1430,7 @@ namespace LocalHarness.Windows
                     _connectButton.Enabled = true;
                     _refreshButton.Enabled = _page != null;
                     _disconnectButton.Enabled = _page != null;
-                    _workspaceButton.Enabled = true;
+                    _settingsButton.Enabled = true;
                 }
             }
         }
@@ -1448,6 +1647,65 @@ namespace LocalHarness.Windows
             }
         }
 
+        private void AddCommandHistory(CommandRequest request, string approvalStatus,
+            CommandExecutionResult result, string failure)
+        {
+            if (request == null) return;
+            string stdout = result == null ? String.Empty : LimitHistoryText(result.StandardOutput);
+            string stderr = result == null ? String.Empty : LimitHistoryText(result.StandardError);
+            CommandHistoryEntry entry = new CommandHistoryEntry
+            {
+                Timestamp = result == null ? DateTime.Now : result.StartedAt,
+                Id = request.Id,
+                Executable = request.Executable,
+                WorkingDirectory = request.WorkingDirectory,
+                Arguments = new List<string>(request.Arguments ?? new List<string>()),
+                ApprovalStatus = approvalStatus,
+                ExitCode = result == null ? (int?)null : result.ExitCode,
+                DurationSeconds = result == null ? 0 : result.Duration.TotalSeconds,
+                TimedOut = result != null && result.TimedOut,
+                WasCancelled = result != null && result.WasCancelled,
+                StandardOutput = stdout,
+                StandardError = stderr,
+                Failure = failure
+            };
+            _commandHistory.Add(entry);
+            const int MaxHistoryEntries = 100;
+            if (_commandHistory.Count > MaxHistoryEntries)
+                _commandHistory.RemoveAt(0);
+        }
+
+        private static string LimitHistoryText(string value)
+        {
+            const int MaxHistoryOutputChars = 60000;
+            if (String.IsNullOrEmpty(value) || value.Length <= MaxHistoryOutputChars) return value ?? String.Empty;
+            return value.Substring(0, MaxHistoryOutputChars) + Environment.NewLine + "...（历史记录截断）";
+        }
+
+        private void OpenCommandHistory(object sender, EventArgs e)
+        {
+            using (CommandHistoryForm dialog = new CommandHistoryForm(_commandHistory))
+                dialog.ShowDialog(this);
+        }
+
+        private void OpenTaskTemplates(object sender, EventArgs e)
+        {
+            string appDataDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness");
+            string templateFile = Path.Combine(appDataDirectory, "task-templates.xml");
+            using (TaskTemplateForm dialog = new TaskTemplateForm(_taskInput.Text, templateFile))
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK &&
+                    !String.IsNullOrWhiteSpace(dialog.SelectedTask))
+                {
+                    _taskInput.Text = dialog.SelectedTask;
+                    _taskInput.Focus();
+                    _taskInput.SelectionStart = _taskInput.TextLength;
+                    Log("已将任务模板载入输入框；尚未发送。");
+                }
+            }
+        }
+
         private void ToggleLogWindow(object sender, EventArgs e)
         {
             if (_mainSplit.Panel2Collapsed)
@@ -1476,7 +1734,29 @@ namespace LocalHarness.Windows
                 catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
                 return;
             }
-            _log.AppendText("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + message + Environment.NewLine);
+
+            DateTime timestamp = DateTime.Now;
+            string line = "[" + timestamp.ToString("yyyy-MM-dd HH:mm:ss") + "] " +
+                (message ?? String.Empty) + Environment.NewLine;
+            _log.AppendText(line);
+            try
+            {
+                Directory.CreateDirectory(_logDirectory);
+                string logFile = Path.Combine(_logDirectory, "LocalHarness-" +
+                    timestamp.ToString("yyyyMMdd") + ".log");
+                File.AppendAllText(logFile, line, new UTF8Encoding(false));
+                _fileLogErrorShown = false;
+            }
+            catch (Exception ex)
+            {
+                if (!_fileLogErrorShown)
+                {
+                    _fileLogErrorShown = true;
+                    _status.Text = "状态：日志文件写入失败（详情见内存日志）";
+                    _log.AppendText("[日志文件写入失败] " + ex.Message + Environment.NewLine);
+                }
+            }
+
             if (_log.TextLength > MaxLogChars)
             {
                 int removeCount = _log.TextLength - MaxLogChars;
