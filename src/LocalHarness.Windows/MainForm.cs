@@ -51,6 +51,7 @@ namespace LocalHarness.Windows
         private CancellationTokenSource _taskCts;
         private readonly SplitContainer _mainSplit;
         private readonly Button _toggleLogButton;
+        private readonly List<CommandHistoryEntry> _commandHistory = new List<CommandHistoryEntry>();
 
         private sealed class RenderedCodeBlock
         {
@@ -102,6 +103,7 @@ namespace LocalHarness.Windows
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
+            bar.Controls.Add(MakeButton("命令历史", OpenCommandHistory));
             _taskInput = new TextBox();
             _taskInput.Multiline = true;
             _taskInput.AcceptsReturn = true;
@@ -1192,6 +1194,7 @@ namespace LocalHarness.Windows
                             {
                                 Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
                             });
+                        AddCommandHistory(request, approvalStatus, commandResult, null);
 
                         Log("命令执行结束：" + request.Id +
                             "，退出代码=" + commandResult.ExitCode +
@@ -1220,6 +1223,9 @@ namespace LocalHarness.Windows
                             Log("命令执行成功：" + request.Id);
                         }
                     }
+
+                    if (approvalStatus == "用户拒绝")
+                        AddCommandHistory(request, approvalStatus, null, null);
 
                     // 每条命令（包括被拒绝的申请）都单独反馈，GPT 据此决定是否继续。
                     string feedbackMessage = CommandSystemPrompt.BuildCommandFeedback(
@@ -1541,6 +1547,47 @@ namespace LocalHarness.Windows
                 _taskCts.Cancel();
                 Log("已请求取消当前任务。");
             }
+        }
+
+        private void AddCommandHistory(CommandRequest request, string approvalStatus,
+            CommandExecutionResult result, string failure)
+        {
+            if (request == null) return;
+            string stdout = result == null ? String.Empty : LimitHistoryText(result.StandardOutput);
+            string stderr = result == null ? String.Empty : LimitHistoryText(result.StandardError);
+            CommandHistoryEntry entry = new CommandHistoryEntry
+            {
+                Timestamp = result == null ? DateTime.Now : result.StartedAt,
+                Id = request.Id,
+                Executable = request.Executable,
+                WorkingDirectory = request.WorkingDirectory,
+                Arguments = new List<string>(request.Arguments ?? new List<string>()),
+                ApprovalStatus = approvalStatus,
+                ExitCode = result == null ? (int?)null : result.ExitCode,
+                DurationSeconds = result == null ? 0 : result.Duration.TotalSeconds,
+                TimedOut = result != null && result.TimedOut,
+                WasCancelled = result != null && result.WasCancelled,
+                StandardOutput = stdout,
+                StandardError = stderr,
+                Failure = failure
+            };
+            _commandHistory.Add(entry);
+            const int MaxHistoryEntries = 100;
+            if (_commandHistory.Count > MaxHistoryEntries)
+                _commandHistory.RemoveAt(0);
+        }
+
+        private static string LimitHistoryText(string value)
+        {
+            const int MaxHistoryOutputChars = 60000;
+            if (String.IsNullOrEmpty(value) || value.Length <= MaxHistoryOutputChars) return value ?? String.Empty;
+            return value.Substring(0, MaxHistoryOutputChars) + Environment.NewLine + "...（历史记录截断）";
+        }
+
+        private void OpenCommandHistory(object sender, EventArgs e)
+        {
+            using (CommandHistoryForm dialog = new CommandHistoryForm(_commandHistory))
+                dialog.ShowDialog(this);
         }
 
         private void ToggleLogWindow(object sender, EventArgs e)
