@@ -87,6 +87,9 @@ namespace LocalHarness.Windows
             toolbar.Controls.Add(newFolder);
             toolbar.Controls.Add(rename);
             toolbar.Controls.Add(move);
+            Button copy = new Button { Text = "复制所选文件", Width = 104, Height = 28 };
+            copy.Click += delegate { CopySelectedFiles(); };
+            toolbar.Controls.Add(copy);
             toolbar.Controls.Add(delete);
             toolbar.Controls.Add(backups);
 
@@ -276,6 +279,115 @@ namespace LocalHarness.Windows
                 _status.Text = "已移动 " + moved + " 个文件。";
             }
             catch (Exception ex) { MessageBox.Show(this, "移动失败：\r\n" + ex.Message, "操作失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+
+        private void CopySelectedFiles()
+        {
+            List<Entry> selected = GetSelectedEntries();
+            if (selected.Count == 0 || selected.Exists(x => x.IsDirectory))
+            {
+                MessageBox.Show(this, "请选择一个或多个文件；批量复制暂不支持文件夹。", "选择文件",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string destinationFolder = PromptForText("复制文件",
+                "目标文件夹相对路径（留空表示工作区根目录）：", _currentRelative);
+            if (destinationFolder == null) return;
+
+            List<string> sources = new List<string>();
+            List<string> targets = new List<string>();
+            StringBuilder preview = new StringBuilder();
+            try
+            {
+                string destinationDirectory = String.IsNullOrWhiteSpace(destinationFolder)
+                    ? _root : _policy.Resolve(destinationFolder);
+                if (!Directory.Exists(destinationDirectory))
+                    throw new DirectoryNotFoundException("目标文件夹不存在。");
+                _policy.RejectReparsePoints(destinationDirectory);
+
+                HashSet<string> targetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (Entry entry in selected)
+                {
+                    string source = _policy.Resolve(entry.RelativePath);
+                    _policy.RejectReparsePoints(source);
+                    if (!File.Exists(source))
+                        throw new FileNotFoundException("源文件已不存在：" + entry.RelativePath);
+
+                    string targetRelative = CombineRelative(destinationFolder, entry.Name);
+                    string target = _policy.Resolve(targetRelative);
+                    _policy.RejectReparsePoints(target);
+                    if (!targetNames.Add(target))
+                        throw new IOException("所选文件包含重复目标名称：" + entry.Name);
+                    if (File.Exists(target) || Directory.Exists(target))
+                        throw new IOException("目标已存在，未复制任何文件：" + targetRelative);
+
+                    sources.Add(source);
+                    targets.Add(target);
+                    preview.AppendLine(entry.RelativePath + "  →  " + targetRelative);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "复制预检查失败，未复制任何文件：\r\n" + ex.Message,
+                    "操作取消", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (MessageBox.Show(this, "即将复制以下 " + selected.Count + " 个文件：\r\n\r\n" +
+                preview + "\r\n不会覆盖已有文件。继续？", "批量复制预览",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+
+            List<string> completed = new List<string>();
+            string activeTemporary = null;
+            try
+            {
+                for (int i = 0; i < sources.Count; i++)
+                {
+                    _policy.RejectReparsePoints(sources[i]);
+                    _policy.RejectReparsePoints(targets[i]);
+                    if (!File.Exists(sources[i]))
+                        throw new FileNotFoundException("源文件在复制前已不存在：" + selected[i].RelativePath);
+                    if (File.Exists(targets[i]) || Directory.Exists(targets[i]))
+                        throw new IOException("目标在复制过程中已被创建：" + selected[i].RelativePath);
+
+                    string targetDirectory = Path.GetDirectoryName(targets[i]);
+                    _policy.RejectReparsePoints(targetDirectory);
+                    activeTemporary = _policy.Resolve(
+                        CombineRelative(destinationFolder, ".localharness-copy-" +
+                            Guid.NewGuid().ToString("N") + ".tmp"));
+                    _policy.RejectReparsePoints(activeTemporary);
+                    File.Copy(sources[i], activeTemporary, false);
+                    _policy.RejectReparsePoints(targets[i]);
+                    if (File.Exists(targets[i]) || Directory.Exists(targets[i]))
+                        throw new IOException("目标在复制过程中已被创建：" + selected[i].RelativePath);
+                    File.Move(activeTemporary, targets[i]);
+                    activeTemporary = null;
+                    completed.Add(targets[i]);
+                }
+
+                ShowDirectory(_currentRelative);
+                _status.Text = "已复制 " + completed.Count + " 个文件。";
+            }
+            catch (Exception ex)
+            {
+                if (!String.IsNullOrEmpty(activeTemporary))
+                {
+                    try
+                    {
+                        _policy.RejectReparsePoints(activeTemporary);
+                        if (File.Exists(activeTemporary)) File.Delete(activeTemporary);
+                    }
+                    catch { }
+                }
+                ShowDirectory(_currentRelative);
+                string partial = completed.Count == 0
+                    ? "尚未完成任何文件复制。"
+                    : "已成功复制 " + completed.Count + " 个文件；这些文件保留在目标目录中：\r\n" +
+                        String.Join("\r\n", completed.ToArray());
+                MessageBox.Show(this, "批量复制中断。\r\n" + partial + "\r\n\r\n原因：" + ex.Message,
+                    "部分完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private void DeleteSelectedFiles()
