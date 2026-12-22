@@ -42,55 +42,71 @@ namespace LocalHarness.Tools
     public sealed class CommandRequestParser
     {
         private static readonly Regex Blocks = new Regex(
-            @"<<<LOCALHARNESS_COMMAND\s*\r?\n(?<body>.*?)\r?\n<<<END_LOCALHARNESS_COMMAND>>>",
-            RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            @"<<<LOCALHARNESS_COMMAND\\b(?<body>[\\s\\S]*?)<<<END_LOCALHARNESS_COMMAND>>>",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static readonly Regex Fields = new Regex(
+            @"(?:^|\\s)(?<key>id|executable|working_directory|arguments|timeout_seconds|reason)\\s*:",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public IList<CommandRequest> Parse(string assistantReply)
         {
             List<CommandRequest> requests = new List<CommandRequest>();
-            if (String.IsNullOrEmpty(assistantReply)) return requests;
+            if (String.IsNullOrWhiteSpace(assistantReply)) return requests;
 
-            foreach (Match match in Blocks.Matches(assistantReply))
+            MatchCollection matches = Blocks.Matches(assistantReply);
+            bool hasStartMarker = assistantReply.IndexOf("<<<LOCALHARNESS_COMMAND", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (hasStartMarker && matches.Count == 0)
+                throw new FormatException("COMMAND_BLOCK_END_MARKER_NOT_FOUND");
+
+            foreach (Match match in matches)
             {
                 string body = match.Groups["body"].Value;
-                CommandRequest request = new CommandRequest();
-                string currentSection = String.Empty;
-                foreach (string rawLine in body.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n'))
+                MatchCollection fields = Fields.Matches(body);
+                if (fields.Count == 0)
+                    throw new FormatException("COMMAND_BLOCK_HAS_NO_FIELDS");
+
+                Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < fields.Count; i++)
                 {
-                    string line = rawLine.TrimEnd();
-                    if (String.IsNullOrWhiteSpace(line)) continue;
+                    Match field = fields[i];
+                    string key = field.Groups["key"].Value.ToLowerInvariant();
+                    int valueStart = field.Index + field.Length;
+                    int valueEnd = i + 1 < fields.Count ? fields[i + 1].Index : body.Length;
+                    string value = body.Substring(valueStart, valueEnd - valueStart).Trim();
+                    value = TrimMarkdownDelimiters(value);
+                    if (values.ContainsKey(key))
+                        throw new FormatException("COMMAND_FIELD_DUPLICATE: " + key);
+                    values.Add(key, value);
+                }
 
-                    if (line.StartsWith("  - ", StringComparison.Ordinal) || line.StartsWith("- ", StringComparison.Ordinal))
+                CommandRequest request = new CommandRequest();
+                request.Id = GetRequired(values, "id");
+                request.Executable = GetRequired(values, "executable");
+                request.WorkingDirectory = GetRequired(values, "working_directory");
+                request.Reason = GetRequired(values, "reason");
+
+                string timeoutValue;
+                if (!values.TryGetValue("timeout_seconds", out timeoutValue) ||
+                    !Int32.TryParse(timeoutValue, out request.TimeoutSeconds) ||
+                    request.TimeoutSeconds < 1 || request.TimeoutSeconds > 600)
+                    throw new FormatException("COMMAND_TIMEOUT_MUST_BE_1_TO_600_SECONDS");
+
+                string argumentsText;
+                if (values.TryGetValue("arguments", out argumentsText) &&
+                    !String.IsNullOrWhiteSpace(argumentsText))
+                {
+                    string[] lines = argumentsText.Replace("\\r\\n", "\\n").Replace("\\r", "\\n").Split('\\n');
+                    foreach (string rawLine in lines)
                     {
-                        if (!String.Equals(currentSection, "arguments", StringComparison.Ordinal))
-                            throw new FormatException("COMMAND_ARGUMENTS_OUTSIDE_SECTION");
-                        request.Arguments.Add(Unquote(line.TrimStart().Substring(1).Trim()));
-                        continue;
-                    }
-
-                    int colon = line.IndexOf(':');
-                    if (colon <= 0) throw new FormatException("COMMAND_FIELD_INVALID: " + line);
-                    string key = line.Substring(0, colon).Trim().ToLowerInvariant();
-                    string value = Unquote(line.Substring(colon + 1).Trim());
-                    currentSection = key;
-
-                    switch (key)
-                    {
-                        case "id": request.Id = value; break;
-                        case "executable": request.Executable = value; break;
-                        case "working_directory": request.WorkingDirectory = value; break;
-                        case "arguments":
-                            if (!String.IsNullOrEmpty(value))
-                                throw new FormatException("COMMAND_ARGUMENTS_MUST_BE_LIST");
-                            break;
-                        case "timeout_seconds":
-                            int seconds;
-                            if (!Int32.TryParse(value, out seconds) || seconds < 1 || seconds > 600)
-                                throw new FormatException("COMMAND_TIMEOUT_MUST_BE_1_TO_600_SECONDS");
-                            request.TimeoutSeconds = seconds;
-                            break;
-                        case "reason": request.Reason = value; break;
-                        default: throw new FormatException("COMMAND_FIELD_NOT_SUPPORTED: " + key);
+                        string line = rawLine.Trim();
+                        if (line.Length == 0 || line == "`" || line == "```") continue;
+                        if (line.StartsWith("- ", StringComparison.Ordinal))
+                            request.Arguments.Add(Unquote(TrimMarkdownDelimiters(line.Substring(2).Trim())));
+                        else if (line.StartsWith("-\\t", StringComparison.Ordinal))
+                            request.Arguments.Add(Unquote(TrimMarkdownDelimiters(line.Substring(2).Trim())));
+                        else
+                            throw new FormatException("COMMAND_ARGUMENTS_MUST_BE_LIST: " + line);
                     }
                 }
 
@@ -100,12 +116,30 @@ namespace LocalHarness.Tools
             return requests;
         }
 
+        private static string GetRequired(IDictionary<string, string> values, string key)
+        {
+            string value;
+            if (!values.TryGetValue(key, out value) || String.IsNullOrWhiteSpace(value))
+                throw new FormatException("COMMAND_FIELD_REQUIRED: " + key);
+            return Unquote(TrimMarkdownDelimiters(value.Trim()));
+        }
+
+        private static string TrimMarkdownDelimiters(string value)
+        {
+            string result = (value ?? String.Empty).Trim();
+            while (result.Length > 0 && (result[0] == '`' || result[0] == '\\'' ))
+                result = result.Substring(1).TrimStart();
+            while (result.Length > 0 && (result[result.Length - 1] == '`' || result[result.Length - 1] == '\\'' ))
+                result = result.Substring(0, result.Length - 1).TrimEnd();
+            return result;
+        }
+
         private static void Validate(CommandRequest request)
         {
             if (String.IsNullOrWhiteSpace(request.Id) || request.Id.Length > 80)
                 throw new FormatException("COMMAND_ID_REQUIRED");
             if (String.IsNullOrWhiteSpace(request.Executable) || request.Executable.Length > 260 ||
-                request.Executable.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
+                request.Executable.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0)
                 throw new FormatException("COMMAND_EXECUTABLE_INVALID");
             if (String.IsNullOrWhiteSpace(request.WorkingDirectory) || request.WorkingDirectory.Length > 1024)
                 throw new FormatException("COMMAND_WORKING_DIRECTORY_REQUIRED");
@@ -116,7 +150,7 @@ namespace LocalHarness.Tools
             foreach (string argument in request.Arguments)
             {
                 if (argument == null || argument.Length > 8192 ||
-                    argument.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
+                    argument.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0)
                     throw new FormatException("COMMAND_ARGUMENT_INVALID");
             }
             if (String.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 1000)
@@ -127,7 +161,7 @@ namespace LocalHarness.Tools
         {
             if (value == null || value.Length < 2) return value ?? String.Empty;
             if ((value[0] == '"' && value[value.Length - 1] == '"') ||
-                (value[0] == '\'' && value[value.Length - 1] == '\''))
+                (value[0] == '\\'' && value[value.Length - 1] == '\\''))
                 return value.Substring(1, value.Length - 2);
             return value;
         }
