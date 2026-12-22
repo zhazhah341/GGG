@@ -30,6 +30,7 @@ The Windows application project is `src/LocalHarness.Windows/LocalHarness.Window
 - Delete selected files to the Windows Recycle Bin only after a batch preview and explicit confirmation; folders are excluded from batch deletion.
 - Search by filename or text with an optional extension filter; text previews detect BOM-based encodings and apply lightweight syntax coloring for common source formats.
 - Browse `.localharness-backups` snapshots and restore approved text-file backups after confirmation; an existing target is backed up before restoration.
+- Show line numbers in both side-by-side Diff panes.
 
 ## File change protocol
 
@@ -81,3 +82,5 @@ GitHub Actions builds the solution on Windows Server 2022 with MSBuild and uploa
 - Batch move validates every target before starting and attempts to move already-processed files back if a later move fails.
 - Batch deletion is limited to files and uses the Windows Recycle Bin; it does not recursively delete folders.
 - Backup restoration is limited to approved text extensions and files up to 2 MB. Existing target content is copied to a new backup batch before replacement.
+
+V1.3 manual validation cases are documented in `docs/V1.3-TEST-PLAN.md`.
