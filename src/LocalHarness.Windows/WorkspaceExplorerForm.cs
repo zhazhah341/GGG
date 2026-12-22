@@ -363,7 +363,7 @@ namespace LocalHarness.Windows
                     Colorize(@"\b(abstract|as|async|await|bool|break|case|catch|class|const|continue|default|delegate|do|else|enum|event|false|finally|for|foreach|if|in|interface|internal|is|lock|namespace|new|null|object|out|override|private|protected|public|readonly|return|sealed|static|string|struct|switch|this|throw|true|try|using|var|void|while)\b", Color.Blue);
                 }
                 if (extension == ".json" || extension == ".cs" || extension == ".js" || extension == ".ts" || extension == ".ps1")
-                    Colorize(@"&quot;([^&quot;\\]|\\.)*&quot;|'([^'\\]|\\.)*'", Color.Brown);
+                    Colorize("\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*'", Color.Brown);
                 if (extension == ".cs" || extension == ".js" || extension == ".ts" || extension == ".ps1")
                     Colorize(@"//[^\r\n]*|/\*[\s\S]*?\*/", Color.Green);
                 if (extension == ".xml" || extension == ".xaml" || extension == ".html")
