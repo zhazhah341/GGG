@@ -250,13 +250,20 @@ namespace LocalHarness.Windows
                 string relative = full.Substring(profileRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 string[] blockedSegments = {
                     "AppData", ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker",
-                    "Credentials", "Cookies", "Microsoft\\Protect", "Microsoft\\Vault"
+                    "Credentials", "Cookies"
                 };
                 string[] parts = relative.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
                     StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Any(part => blockedSegments.Any(blocked =>
                     String.Equals(part, blocked, StringComparison.OrdinalIgnoreCase))))
                     return true;
+                for (int i = 0; i + 1 < parts.Length; i++)
+                {
+                    if (String.Equals(parts[i], "Microsoft", StringComparison.OrdinalIgnoreCase) &&
+                        (String.Equals(parts[i + 1], "Protect", StringComparison.OrdinalIgnoreCase) ||
+                         String.Equals(parts[i + 1], "Vault", StringComparison.OrdinalIgnoreCase)))
+                        return true;
+                }
 
                 string fileName = Path.GetFileName(full);
                 if (fileName.StartsWith("NTUSER.DAT", StringComparison.OrdinalIgnoreCase) ||
