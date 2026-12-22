@@ -42,14 +42,20 @@ namespace LocalHarness.Tools
                 if (e.Data == null) return;
                 AppendBounded(stdout, e.Data);
                 if (outputCallback != null)
-                    outputCallback(new CommandOutputLine { Text = e.Data, IsStandardError = false });
+                {
+                    try { outputCallback(new CommandOutputLine { Text = e.Data, IsStandardError = false }); }
+                    catch { }
+                }
             };
             process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
             {
                 if (e.Data == null) return;
                 AppendBounded(stderr, e.Data);
                 if (outputCallback != null)
-                    outputCallback(new CommandOutputLine { Text = e.Data, IsStandardError = true });
+                {
+                    try { outputCallback(new CommandOutputLine { Text = e.Data, IsStandardError = true }); }
+                    catch { }
+                }
             };
 
             DateTime started = DateTime.Now;
@@ -67,6 +73,8 @@ namespace LocalHarness.Tools
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
                 process.StandardInput.Close();
+                if (cancellationToken.IsCancellationRequested)
+                    TryKill(process);
 
                 Task timeoutTask = Task.Delay(TimeSpan.FromSeconds(request.TimeoutSeconds));
                 Task completed = await Task.WhenAny(exited.Task, timeoutTask).ConfigureAwait(false);
@@ -125,7 +133,7 @@ namespace LocalHarness.Tools
         // Windows command-line quoting compatible with CommandLineToArgvW conventions.
         private static string QuoteArgument(string value)
         {
-            if (value.Length > 0 && value.IndexOfAny(new[] { ' ', '\\t', '"' }) < 0)
+            if (value.Length > 0 && value.IndexOfAny(new[] { ' ', '\t', '"' }) < 0)
                 return value;
 
             StringBuilder quoted = new StringBuilder();
@@ -133,7 +141,7 @@ namespace LocalHarness.Tools
             int slashes = 0;
             foreach (char ch in value)
             {
-                if (ch == '\\\\')
+                if (ch == '\\')
                 {
                     slashes++;
                     continue;
