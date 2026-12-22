@@ -393,7 +393,7 @@ namespace LocalHarness.Windows
 
         private void LaunchEdge(object sender, EventArgs e)
         {
-            const string edgeExecutable = @"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+            const string edgeExecutable = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
             try
             {
                 if (!File.Exists(edgeExecutable))
@@ -430,7 +430,7 @@ namespace LocalHarness.Windows
 
         private static string QuoteProcessArgument(string value)
         {
-            return "\\"" + (value ?? String.Empty).Replace("\\", "\\\\").Replace("\\"", "\\\\\\"") + "\\"";
+            return "\\"" + (value ?? String.Empty).Replace("\\"", "\\\\\\"") + "\\"";
         }
 
         private async void CheckEdge(object sender, EventArgs e)
