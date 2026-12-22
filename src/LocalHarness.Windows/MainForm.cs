@@ -1188,13 +1188,21 @@ namespace LocalHarness.Windows
 
                     if (approvalStatus != "用户拒绝")
                     {
-                        commandResult = await new CommandExecutor().ExecuteAsync(
-                            request, cts.Token,
-                            delegate(CommandOutputLine line)
-                            {
-                                Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
-                            });
-                        AddCommandHistory(request, approvalStatus, commandResult, null);
+                        try
+                        {
+                            commandResult = await new CommandExecutor().ExecuteAsync(
+                                request, cts.Token,
+                                delegate(CommandOutputLine line)
+                                {
+                                    Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
+                                });
+                            AddCommandHistory(request, approvalStatus, commandResult, null);
+                        }
+                        catch (Exception commandError)
+                        {
+                            AddCommandHistory(request, approvalStatus, null, commandError.Message);
+                            throw;
+                        }
 
                         Log("命令执行结束：" + request.Id +
                             "，退出代码=" + commandResult.ExitCode +
