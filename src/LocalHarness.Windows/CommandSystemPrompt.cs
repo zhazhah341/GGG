@@ -26,7 +26,7 @@ namespace LocalHarness.Windows
             prompt.AppendLine("reason: 查看当前用户环境中的 .NET SDK 信息");
             prompt.AppendLine("<<<END_LOCALHARNESS_COMMAND>>>");
             prompt.AppendLine("```");
-            prompt.AppendLine("权限与审批：默认每条命令单独等待用户审批。若用户在 LocalHarness 界面明确开启受限只读自动审批，应用仅会自动批准内置白名单中的 System32 只读查询程序及受限参数；所有其他命令仍逐条等待用户审批。不得假设用户会批准。用户拒绝后，必须停止该操作，不得改写、拆分或换程序规避拒绝。不得自动提权。");
+            prompt.AppendLine("权限与审批：默认所有命令逐条等待用户审批。LocalHarness 用户可在本次程序会话中分别启用 L0 安全只读、L1 工作区普通操作、L2 工作区高风险操作自动审批；应用仅对内置可执行文件、参数模式和工作区路径白名单进行本地匹配，模型不得自行声明风险级别，也不得要求用户把未命中规则的命令视为安全。未命中白名单、工作区外操作、脚本宿主、安装下载、系统配置、注册表、提权和安全防护变更始终逐条人工审批或禁止。L1 构建/测试可能运行项目自定义目标；L2 清理/恢复可能删除未提交内容。不得假设用户会批准。用户拒绝后，必须停止该操作，不得改写、拆分或换程序规避拒绝。不得自动提权。");
             prompt.AppendLine("执行方式：executable、arguments、working_directory 分开传递，不默认使用 shell。只有确有必要时才申请 cmd.exe、PowerShell、bash 或脚本宿主，并在 reason 中说明原因及实际影响。");
             prompt.AppendLine("安全：仅申请任务必需的最小命令，优先只读。删除、覆盖、系统配置、注册表、下载或安装等操作必须在 reason 中明确说明目标和影响。禁止隐藏执行、持久化、关闭安全防护、窃取凭据或绕过审批。");
             prompt.AppendLine("状态真实性：申请不等于批准，批准不等于启动，启动不等于成功。只有收到 LocalHarness 的执行结果反馈，才能判断结果；以退出代码、超时/取消状态和 stdout/stderr 为准，不得臆测。");
