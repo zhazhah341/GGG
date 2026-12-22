@@ -137,7 +137,7 @@ namespace LocalHarness.Windows
         {
             if (args == null || args.Count < 2) return false;
             if (Eq(args[0], "clean"))
-                return args.Skip(1).All(a => a == "-f" || a == "-fd" || a == "-df" || a == "-n" || a == "-x" || a == "-X" || a == "--" || IsSafeWorkspacePathArgument(a))
+                return args.Skip(1).All(a => a == "-f" || a == "-fd" || a == "-df" || a == "-n" || a == "-x" || a == "-X" || a == "--" || IsSafeWorkspacePathArgument(a, working, root))
                     && args.Any(a => a == "-f" || a == "-fd" || a == "-df");
             if (Eq(args[0], "restore"))
             {
