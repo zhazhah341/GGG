@@ -72,7 +72,7 @@ namespace LocalHarness.Windows
             row.ColumnCount = 2;
             row.RowCount = 1;
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 155));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
 
             Panel textPanel = new Panel { Dock = DockStyle.Fill };
             Label heading = new Label
@@ -96,8 +96,10 @@ namespace LocalHarness.Windows
             Button choose = new Button
             {
                 Text = buttonText,
-                Dock = DockStyle.Fill,
-                Margin = new Padding(8, 8, 0, 8)
+                Width = 122,
+                Height = 27,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(4, 0, 4, 0)
             };
             if (handler != null) choose.Click += handler;
             row.Controls.Add(choose, 1, 0);
