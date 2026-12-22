@@ -68,8 +68,8 @@ namespace LocalHarness.Windows
                 return denied;
             }
 
-            bool trustedGit = IsTrustedGitPath(executablePath);
-            bool trustedDotnet = IsTrustedDotnetPath(executablePath);
+            bool trustedGit = name == "git.exe" && IsTrustedGitPath(executablePath);
+            bool trustedDotnet = name == "dotnet.exe" && IsTrustedDotnetPath(executablePath);
             if (!trustedGit && !trustedDotnet)
             {
                 denied.Reason = "可执行文件不在受信任的 Git/.NET 安装目录";
