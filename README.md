@@ -20,10 +20,12 @@ The Windows application project is `src/LocalHarness.Windows/LocalHarness.Window
 
 - Discover and connect to an existing local Edge CDP session at `127.0.0.1:9222`.
 - Read the current ChatGPT page title, URL, and latest assistant response.
-- Enter a task in the desktop app; sending requires an explicit confirmation click.
+- Enter a task in the desktop app and submit it through the connected ChatGPT page.
 - Wait for the assistant response, preserve code fences, and save the result under the LocalHarness workspace's `ChatGPT` folder.
 - Parse `LOCALHARNESS_FILE` blocks from a response and preview current/proposed file contents.
 - Apply `create` and `replace` operations only after explicit confirmation. Existing files are backed up under `.localharness-backups`; a failed batch attempts rollback.
+- Browse workspace folders, preview approved text-file types, and search file names or text contents with bounded traversal.
+- Inspect Git repository status, changed-file diffs, recent commits, and branches using the system-installed `git.exe`; V1.2 Git integration is read-only.
 
 ## File change protocol
 
