@@ -27,7 +27,10 @@ namespace LocalHarness.Windows
         private string _latestReplyHtml;
         private readonly List<RenderedCodeBlock> _renderedCodeBlocks = new List<RenderedCodeBlock>();
         private readonly Label _status;
-        private readonly string _workspace;
+        private string _workspace;
+        private readonly string _workspaceSettingsFile;
+        private readonly Button _workspaceButton;
+        private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
         private readonly Button _connectButton;
         private readonly Button _refreshButton;
@@ -59,7 +62,13 @@ namespace LocalHarness.Windows
             Height = 760;
             MinimumSize = new System.Drawing.Size(820, 560);
             StartPosition = FormStartPosition.CenterScreen;
-            _workspace = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness", "Workspace");
+            string appDataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness");
+            Directory.CreateDirectory(appDataDirectory);
+            _workspaceSettingsFile = Path.Combine(appDataDirectory, "workspace.path");
+            _workspace = LoadWorkspacePath(_workspaceSettingsFile);
+            if (String.IsNullOrWhiteSpace(_workspace))
+                _workspace = Path.Combine(appDataDirectory, "Workspace");
+            _workspace = Path.GetFullPath(_workspace);
             Directory.CreateDirectory(_workspace);
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
@@ -67,6 +76,18 @@ namespace LocalHarness.Windows
             bar.Height = 48;
             bar.Padding = new Padding(8, 7, 8, 4);
             bar.WrapContents = true;
+            _workspaceButton = MakeButton("设置工作区", SetWorkspace);
+            _workspaceButton.Width = 110;
+            bar.Controls.Add(_workspaceButton);
+            _workspaceLabel = new Label();
+            _workspaceLabel.AutoSize = false;
+            _workspaceLabel.AutoEllipsis = true;
+            _workspaceLabel.Width = 360;
+            _workspaceLabel.Height = 30;
+            _workspaceLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            _workspaceLabel.Margin = new Padding(6, 7, 3, 3);
+            _workspaceLabel.Text = "工作区：" + _workspace;
+            bar.Controls.Add(_workspaceLabel);
             bar.Controls.Add(MakeButton("检查工作区", CheckWorkspace));
             bar.Controls.Add(MakeButton("打开工作区", OpenWorkspace));
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
@@ -183,6 +204,64 @@ namespace LocalHarness.Windows
             b.Margin = new Padding(3);
             b.Click += handler;
             return b;
+        }
+
+        private static string LoadWorkspacePath(string settingsFile)
+        {
+            try
+            {
+                if (!File.Exists(settingsFile)) return null;
+                string path = File.ReadAllText(settingsFile, Encoding.UTF8).Trim();
+                if (String.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || !Directory.Exists(path))
+                    return null;
+                return Path.GetFullPath(path);
+            }
+            catch { return null; }
+        }
+
+        private void SetWorkspace(object sender, EventArgs e)
+        {
+            if (_taskCts != null)
+            {
+                MessageBox.Show(this, "当前任务执行期间不能切换工作区。", "工作区正在使用",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "选择 LocalHarness 工作区根目录。该目录会用于文件操作，并自动写入每次任务提示词。";
+                dialog.ShowNewFolderButton = true;
+                dialog.SelectedPath = Directory.Exists(_workspace)
+                    ? _workspace
+                    : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+                string temporarySettingsFile = _workspaceSettingsFile + ".tmp";
+                try
+                {
+                    string selectedPath = Path.GetFullPath(dialog.SelectedPath);
+                    Directory.CreateDirectory(selectedPath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(_workspaceSettingsFile));
+                    File.WriteAllText(temporarySettingsFile, selectedPath, new UTF8Encoding(true));
+                    if (File.Exists(_workspaceSettingsFile))
+                        File.Replace(temporarySettingsFile, _workspaceSettingsFile, null);
+                    else
+                        File.Move(temporarySettingsFile, _workspaceSettingsFile);
+
+                    _workspace = selectedPath;
+                    _workspaceLabel.Text = "工作区：" + _workspace;
+                    Log("工作区已更新并保存设置：" + _workspace);
+                    _status.Text = "状态：工作区已更新";
+                }
+                catch (Exception ex)
+                {
+                    try { if (File.Exists(temporarySettingsFile)) File.Delete(temporarySettingsFile); } catch { }
+                    Log("设置工作区失败：" + ex.Message);
+                    MessageBox.Show(this, "无法设置工作区：\r\n" + ex.Message, "设置失败",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
         }
 
         private void CheckWorkspace(object sender, EventArgs e)
@@ -848,11 +927,16 @@ namespace LocalHarness.Windows
             _connectButton.Enabled = false;
             _refreshButton.Enabled = false;
             _disconnectButton.Enabled = false;
+            _workspaceButton.Enabled = false;
             _status.Text = "状态：正在等待 ChatGPT 回复";
             try
             {
                 Log("开始执行单条任务（已自动发送，无发送确认弹窗）。");
-                string submittedTask = CommandSystemPrompt.BuildTaskPrompt(task);
+                string taskWithWorkspace =
+                    "【当前工作区】\r\n" + _workspace + "\r\n" +
+                    "工作区使用规则：涉及工作区文件的读取、创建、修改、Diff、目录枚举时，以该目录为根目录；文件协议路径使用相对路径；需要在项目目录执行命令时，working_directory 使用该路径。不要假设历史工作区路径或旧机器路径。若用户明确指定其他目录，以用户指定为准。\r\n\r\n" +
+                    "【用户原始任务】\r\n" + task;
+                string submittedTask = CommandSystemPrompt.BuildTaskPrompt(taskWithWorkspace);
                 string reply = await page.SendAndWaitForReplyAsync(
                     submittedTask, TimeSpan.FromMinutes(5), cts.Token);
                 if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
@@ -1048,6 +1132,7 @@ namespace LocalHarness.Windows
                     _connectButton.Enabled = true;
                     _refreshButton.Enabled = _page != null;
                     _disconnectButton.Enabled = _page != null;
+                    _workspaceButton.Enabled = true;
                 }
             }
         }
