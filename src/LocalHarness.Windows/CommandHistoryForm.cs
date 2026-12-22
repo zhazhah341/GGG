@@ -123,7 +123,8 @@ namespace LocalHarness.Windows
                 CommandHistoryEntry entry = _entries[i];
                 string searchable = String.Join(" ", new[] {
                     entry.Id, entry.Executable, entry.WorkingDirectory,
-                    entry.ApprovalStatus, entry.Failure
+                    entry.ApprovalStatus, entry.Failure,
+                    entry.StandardOutput, entry.StandardError
                 }) + " " + String.Join(" ", entry.Arguments ?? new List<string>());
                 if (query.Length > 0 && searchable.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
