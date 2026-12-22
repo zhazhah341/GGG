@@ -63,8 +63,6 @@ namespace LocalHarness.Windows
             _diff.Text = "选择已修改文件以查看 Git Diff。";
 
             SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-            split.Panel1MinSize = 100;
-            split.Panel2MinSize = 120;
             split.Panel1.Controls.Add(_changedFiles);
             split.Panel2.Controls.Add(_diff);
             statusPage.Controls.Add(split);
@@ -88,8 +86,14 @@ namespace LocalHarness.Windows
                     BeginInvoke(new Action(delegate
                     {
                         if (split.Height > 260)
+                        {
+                            int desired = split.Height * 2 / 5;
+                            split.SplitterDistance = Math.Max(100, Math.Min(desired, split.Height - 120));
+                            split.Panel1MinSize = 100;
+                            split.Panel2MinSize = 120;
                             split.SplitterDistance = Math.Max(split.Panel1MinSize,
-                                Math.Min(split.Height * 2 / 5, split.Height - split.Panel2MinSize));
+                                Math.Min(desired, split.Height - split.Panel2MinSize));
+                        }
                     }));
                 }
                 catch { }
