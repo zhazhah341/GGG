@@ -401,7 +401,7 @@ namespace LocalHarness.Windows
                 {
                     try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
                     Log("设置日志目录失败：" + ex.Message);
-                    MessageBox.Show(this, "无法设置日志目录：\\r\\n" + ex.Message, "设置失败",
+                    MessageBox.Show(this, "无法设置日志目录：\r\n" + ex.Message, "设置失败",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
