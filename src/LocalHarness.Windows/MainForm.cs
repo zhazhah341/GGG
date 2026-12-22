@@ -878,6 +878,18 @@ namespace LocalHarness.Windows
             {
                 IList<CommandRequest> requests = new CommandRequestParser().Parse(reply);
                 Log("本机命令申请解析完成：识别到 " + requests.Count + " 条。");
+                for (int requestIndex = 0; requestIndex < requests.Count; requestIndex++)
+                {
+                    CommandRequest parsedRequest = requests[requestIndex];
+                    Log("命令解析诊断：第 " + (requestIndex + 1) + " 条命令，参数数量=" +
+                        parsedRequest.Arguments.Count + "。");
+                    for (int argumentIndex = 0; argumentIndex < parsedRequest.Arguments.Count; argumentIndex++)
+                    {
+                        string parsedArgument = parsedRequest.Arguments[argumentIndex] ?? String.Empty;
+                        Log("命令解析诊断：参数[" + argumentIndex + "]长度=" +
+                            parsedArgument.Length + "。");
+                    }
+                }
                 if (requests.Count > 0)
                     Log("ChatGPT 申请执行本机命令：" + requests.Count + " 条，逐条等待用户审批。");
                 return requests;
