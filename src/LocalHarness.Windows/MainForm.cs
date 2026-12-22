@@ -19,6 +19,9 @@ namespace LocalHarness.Windows
     public sealed class MainForm : Form
     {
         private readonly TextBox _log;
+        private readonly string _logDirectorySettingsFile;
+        private string _logDirectory;
+        private bool _fileLogErrorShown;
         private readonly RichTextBox _latestReply;
         private readonly WebView2 _replyBrowser;
         private bool _replyBrowserReady;
@@ -70,6 +73,8 @@ namespace LocalHarness.Windows
             Directory.CreateDirectory(appDataDirectory);
             _workspaceSettingsFile = Path.Combine(appDataDirectory, "workspace.path");
             _edgeProfileSettingsFile = Path.Combine(appDataDirectory, "edge-profile.path");
+            _logDirectorySettingsFile = Path.Combine(appDataDirectory, "log-directory.path");
+            _logDirectory = LoadLogDirectory(_logDirectorySettingsFile, appDataDirectory);
             _edgeProfileDirectory = LoadEdgeProfileDirectory(_edgeProfileSettingsFile, appDataDirectory);
             _workspace = LoadWorkspacePath(_workspaceSettingsFile);
             if (String.IsNullOrWhiteSpace(_workspace))
@@ -102,6 +107,7 @@ namespace LocalHarness.Windows
             bar.Controls.Add(MakeButton("设置浏览器目录", SetEdgeProfileDirectory));
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
+            bar.Controls.Add(MakeButton("设置日志目录", SetLogDirectory));
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
             bar.Controls.Add(MakeButton("命令历史", OpenCommandHistory));
             _taskInput = new TextBox();
@@ -343,6 +349,61 @@ namespace LocalHarness.Windows
                 Log("打开 Git 集成窗口失败：" + ex.Message);
                 MessageBox.Show(this, "无法打开 Git 集成窗口：\r\n" + ex.Message, "操作失败",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string LoadLogDirectory(string settingsFile, string appDataDirectory)
+        {
+            string defaultDirectory = Path.Combine(appDataDirectory, "Logs");
+            try
+            {
+                if (!File.Exists(settingsFile)) return defaultDirectory;
+                string configured = File.ReadAllText(settingsFile, Encoding.UTF8).Trim();
+                if (String.IsNullOrWhiteSpace(configured) || !Path.IsPathRooted(configured))
+                    return defaultDirectory;
+                return Path.GetFullPath(configured);
+            }
+            catch { return defaultDirectory; }
+        }
+
+        private void SetLogDirectory(object sender, EventArgs e)
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "选择 LocalHarness 日志文件保存目录。日志将按日期写入文本文件；不会移动或删除原有日志。";
+                dialog.ShowNewFolderButton = true;
+                dialog.SelectedPath = Directory.Exists(_logDirectory) ? _logDirectory :
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+                string selected = Path.GetFullPath(dialog.SelectedPath);
+                string temporary = _logDirectorySettingsFile + ".tmp";
+                try
+                {
+                    Directory.CreateDirectory(selected);
+                    string probe = Path.Combine(selected, ".localharness-log-write-test.tmp");
+                    File.WriteAllText(probe, "write test", new UTF8Encoding(false));
+                    File.Delete(probe);
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(_logDirectorySettingsFile));
+                    File.WriteAllText(temporary, selected, new UTF8Encoding(true));
+                    if (File.Exists(_logDirectorySettingsFile))
+                        File.Replace(temporary, _logDirectorySettingsFile, null);
+                    else
+                        File.Move(temporary, _logDirectorySettingsFile);
+
+                    _logDirectory = selected;
+                    _fileLogErrorShown = false;
+                    Log("日志目录已更新并保存：" + _logDirectory);
+                    _status.Text = "状态：日志目录设置已保存";
+                }
+                catch (Exception ex)
+                {
+                    try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+                    Log("设置日志目录失败：" + ex.Message);
+                    MessageBox.Show(this, "无法设置日志目录：\\r\\n" + ex.Message, "设置失败",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
@@ -1626,7 +1687,29 @@ namespace LocalHarness.Windows
                 catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
                 return;
             }
-            _log.AppendText("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + message + Environment.NewLine);
+
+            DateTime timestamp = DateTime.Now;
+            string line = "[" + timestamp.ToString("yyyy-MM-dd HH:mm:ss") + "] " +
+                (message ?? String.Empty) + Environment.NewLine;
+            _log.AppendText(line);
+            try
+            {
+                Directory.CreateDirectory(_logDirectory);
+                string logFile = Path.Combine(_logDirectory, "LocalHarness-" +
+                    timestamp.ToString("yyyyMMdd") + ".log");
+                File.AppendAllText(logFile, line, new UTF8Encoding(false));
+                _fileLogErrorShown = false;
+            }
+            catch (Exception ex)
+            {
+                if (!_fileLogErrorShown)
+                {
+                    _fileLogErrorShown = true;
+                    _status.Text = "状态：日志文件写入失败（详情见内存日志）";
+                    _log.AppendText("[日志文件写入失败] " + ex.Message + Environment.NewLine);
+                }
+            }
+
             if (_log.TextLength > MaxLogChars)
             {
                 int removeCount = _log.TextLength - MaxLogChars;
