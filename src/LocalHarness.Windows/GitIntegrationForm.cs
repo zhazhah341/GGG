@@ -183,11 +183,16 @@ namespace LocalHarness.Windows
             if (String.IsNullOrWhiteSpace(path)) return;
             try
             {
-                GitResult result = RunGit("diff", "HEAD", "--no-ext-diff", "--no-color", "--", path);
-                if (result.ExitCode != 0)
+                string statusCode = _changedFiles.SelectedItems[0].Text;
+                bool untracked = statusCode.IndexOf("?", StringComparison.Ordinal) >= 0;
+                GitResult result = untracked
+                    ? RunGit("diff", "--no-index", "--no-ext-diff", "--no-color", "--", "/dev/null", path)
+                    : RunGit("diff", "HEAD", "--no-ext-diff", "--no-color", "--", path);
+                bool expectedDiffExit = untracked && result.ExitCode == 1;
+                if (result.ExitCode != 0 && !expectedDiffExit)
                     _diff.Text = result.Output + result.Error;
                 else if (String.IsNullOrEmpty(result.Output))
-                    _diff.Text = "该条目没有可显示的 HEAD Diff（可能是未跟踪文件或路径含特殊转义）。\r\n路径：" + path;
+                    _diff.Text = "该条目没有可显示的 Diff。\r\n路径：" + path;
                 else
                     _diff.Text = result.Output;
                 _status.Text = "Diff：" + path;
