@@ -53,13 +53,31 @@ namespace LocalHarness.Windows
 
             string executable = request.Executable.Trim();
             string name;
-            try { name = Path.GetFileName(executable).ToLowerInvariant(); }
+            string executablePath;
+            try
+            {
+                executablePath = Path.GetFullPath(executable);
+                name = Path.GetFileName(executablePath).ToLowerInvariant();
+            }
             catch { return denied; }
-            if (name.Length == 0 || executable.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+            if (name.Length == 0 || !Path.IsPathRooted(executable) ||
+                !File.Exists(executablePath) || HasFileReparsePoint(executablePath) ||
+                executable.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+            {
+                denied.Reason = "自动审批要求可验证的绝对可执行文件路径";
                 return denied;
+            }
+
+            bool trustedGit = IsTrustedGitPath(executablePath);
+            bool trustedDotnet = IsTrustedDotnetPath(executablePath);
+            if (!trustedGit && !trustedDotnet)
+            {
+                denied.Reason = "可执行文件不在受信任的 Git/.NET 安装目录";
+                return denied;
+            }
 
             // L0：只允许固定查询子命令；拒绝解释器、脚本宿主及任意 shell。
-            if (name == "git.exe" || name == "git")
+            if (trustedGit)
             {
                 if (IsGitReadOnly(request.Arguments))
                     return Allow(CommandRiskLevel.L0, "Git 只读查询子命令白名单");
@@ -69,7 +87,7 @@ namespace LocalHarness.Windows
                     return Allow(CommandRiskLevel.L2, "Git 清理或工作区恢复操作；目标范围限定在工作区");
             }
 
-            if (name == "dotnet.exe" || name == "dotnet")
+            if (trustedDotnet)
             {
                 IList<string> args = request.Arguments ?? new List<string>();
                 if (args.Count == 1 &&
@@ -96,9 +114,12 @@ namespace LocalHarness.Windows
             if (args == null || args.Count == 0) return false;
             string sub = args[0].ToLowerInvariant();
             if (sub == "status" || sub == "diff" || sub == "log" || sub == "show")
-                return !args.Any(IsGitOptionWithValueThatCouldExecute);
+                return !args.Any(IsGitOptionWithValueThatCouldExecute) &&
+                    !args.Any(a => a == "--ext-diff" || a == "--textconv" || a == "--output" || a == "--no-index") &&
+                    args.Skip(1).Where(a => !a.StartsWith("-", StringComparison.Ordinal) && a != "--")
+                        .All(IsSafeWorkspacePathArgument);
             if (sub == "branch")
-                return args.All(a => a == "--show-current" || a == "-v" || a == "-vv" || a == "--list" || a.StartsWith("-", StringComparison.Ordinal));
+                return args.Skip(1).All(a => a == "--show-current" || a == "-v" || a == "-vv" || a == "--list" || a == "--no-color");
             return false;
         }
 
@@ -142,14 +163,54 @@ namespace LocalHarness.Windows
             return args.Any(a => a == "--verbosity" || a == "-v" || a == "--source" ||
                 a == "--configfile" || a == "--runtime" || a == "--arch" ||
                 a == "--os" || a == "--property" || a == "-p" ||
+                a == "--target" || a == "-t" || a == "--logger" || a == "-l" ||
+                a == "--output" || a == "-o" || a == "--artifacts-path" ||
                 a.StartsWith("-p:", StringComparison.OrdinalIgnoreCase) ||
-                a.StartsWith("--property:", StringComparison.OrdinalIgnoreCase));
+                a.StartsWith("--property:", StringComparison.OrdinalIgnoreCase) ||
+                Path.IsPathRooted(a) || a.Replace('/', '\\').Split('\\').Any(part => part == ".."));
         }
 
         private static bool IsGitOptionWithValueThatCouldExecute(string arg)
         {
             return arg == "-c" || arg == "--exec-path" || arg == "--upload-pack" ||
                 arg == "--receive-pack" || arg == "--config-env";
+        }
+
+
+        private static bool HasFileReparsePoint(string path)
+        {
+            try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+            catch { return true; }
+        }
+
+        private static bool IsTrustedGitPath(string path)
+        {
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            return IsUnderInstall(path, Path.Combine(pf, "Git", "cmd")) ||
+                IsUnderInstall(path, Path.Combine(pf, "Git", "bin")) ||
+                IsUnderInstall(path, Path.Combine(pf86, "Git", "cmd")) ||
+                IsUnderInstall(path, Path.Combine(pf86, "Git", "bin"));
+        }
+
+        private static bool IsTrustedDotnetPath(string path)
+        {
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            return IsUnderInstall(path, Path.Combine(pf, "dotnet")) ||
+                IsUnderInstall(path, Path.Combine(pf86, "dotnet"));
+        }
+
+        private static bool IsUnderInstall(string path, string directory)
+        {
+            if (String.IsNullOrWhiteSpace(directory)) return false;
+            try
+            {
+                string root = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string full = Path.GetFullPath(path);
+                return full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         private static bool IsWithin(string path, string root)
