@@ -35,6 +35,7 @@ namespace LocalHarness.Windows
         private readonly CheckBox _sessionAutoApproveCheckBox;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
+        private readonly Button _settingsButton;
         private readonly string _edgeProfileSettingsFile;
         private string _edgeProfileDirectory;
         private readonly Button _connectButton;
@@ -99,7 +100,8 @@ namespace LocalHarness.Windows
             bar.Controls.Add(MakeButton("打开工作区", OpenWorkspace));
             bar.Controls.Add(MakeButton("文件管理", OpenWorkspaceExplorer));
             bar.Controls.Add(MakeButton("Git 状态", OpenGitIntegration));
-            bar.Controls.Add(MakeButton("设置", OpenSettings));
+            _settingsButton = MakeButton("设置", OpenSettings);
+            bar.Controls.Add(_settingsButton);
             bar.Controls.Add(MakeButton("一键启动 Edge", LaunchEdge));
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
@@ -1174,7 +1176,7 @@ namespace LocalHarness.Windows
             _connectButton.Enabled = false;
             _refreshButton.Enabled = false;
             _disconnectButton.Enabled = false;
-            _workspaceButton.Enabled = false;
+            _settingsButton.Enabled = false;
             _status.Text = "状态：正在等待 ChatGPT 回复";
             try
             {
@@ -1405,7 +1407,7 @@ namespace LocalHarness.Windows
                     _connectButton.Enabled = true;
                     _refreshButton.Enabled = _page != null;
                     _disconnectButton.Enabled = _page != null;
-                    _workspaceButton.Enabled = true;
+                    _settingsButton.Enabled = true;
                 }
             }
         }
