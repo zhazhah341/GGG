@@ -263,11 +263,9 @@ namespace LocalHarness.Windows
                 MessageBox.Show(this, "请选择一个或多个文件；为避免误删，批量删除不包含文件夹。", "选择文件", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+
+            List<string> paths = new List<string>();
             StringBuilder preview = new StringBuilder();
-            foreach (Entry entry in selected) preview.AppendLine("• " + entry.RelativePath);
-            if (MessageBox.Show(this, "以下 " + selected.Count + " 个文件将被移动到 Windows 回收站（不是永久删除）：\r\n\r\n" +
-                preview + "\r\n确认继续？", "批量删除预览", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            int deleted = 0;
             try
             {
                 foreach (Entry entry in selected)
@@ -275,6 +273,24 @@ namespace LocalHarness.Windows
                     string path = _policy.Resolve(entry.RelativePath);
                     _policy.RejectReparsePoints(path);
                     if (!File.Exists(path)) throw new FileNotFoundException("文件已不存在：" + entry.RelativePath);
+                    paths.Add(path);
+                    preview.AppendLine("• " + entry.RelativePath);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "预检查失败，未删除任何文件：\r\n" + ex.Message, "操作取消",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (MessageBox.Show(this, "以下 " + selected.Count + " 个文件将被移动到 Windows 回收站（不是永久删除）：\r\n\r\n" +
+                preview + "\r\n确认继续？", "批量删除预览", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            int deleted = 0;
+            try
+            {
+                foreach (string path in paths)
+                {
                     FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
                     deleted++;
                 }
