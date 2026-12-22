@@ -3,5 +3,5 @@
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' "><DebugSymbols>true</DebugSymbols><OutputPath>bin\Debug\</OutputPath></PropertyGroup><PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' "><Optimize>true</Optimize><OutputPath>bin\Release\</OutputPath></PropertyGroup>
   <ItemGroup><Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Security" /><Reference Include="System.Threading.Tasks" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\LocalHarness.Core\LocalHarness.Core.csproj"><Project>{A1111111-1111-4111-8111-111111111111}</Project><Name>LocalHarness.Core</Name></ProjectReference></ItemGroup>
-  <ItemGroup><Compile Include="WorkspacePathPolicy.cs" /><Compile Include="WorkspaceFileService.cs" /><Compile Include="LocalFileProtocol.cs" /></ItemGroup><Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <ItemGroup><Compile Include="WorkspacePathPolicy.cs" /><Compile Include="WorkspaceFileService.cs" /><Compile Include="LocalFileProtocol.cs" /><Compile Include="CommandRequest.cs" /><Compile Include="CommandExecutor.cs" /></ItemGroup><Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
