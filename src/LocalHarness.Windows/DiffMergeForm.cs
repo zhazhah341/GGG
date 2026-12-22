@@ -46,8 +46,8 @@ namespace LocalHarness.Windows
             // 就可能因当前 SplitterDistance 越界而抛出异常。
             compare.Panel1MinSize = 100;
             compare.Panel2MinSize = 100;
-            compare.Panel1.Controls.Add(CreateComparePane("本地文件", localContent));
-            compare.Panel2.Controls.Add(CreateComparePane("网页回复", generatedContent));
+            compare.Panel1.Controls.Add(CreateComparePane("本地文件", localContent, generatedContent, true));
+            compare.Panel2.Controls.Add(CreateComparePane("网页回复", localContent, generatedContent, false));
             layout.Controls.Add(compare, 0, 1);
 
             Label mergedLabel = new Label();
@@ -140,7 +140,15 @@ namespace LocalHarness.Windows
             }
         }
 
-        private static Control CreateComparePane(string title, string value)
+        private sealed class DiffRow
+        {
+            public string Left;
+            public string Right;
+            public bool IsDelete;
+            public bool IsInsert;
+        }
+
+        private static Control CreateComparePane(string title, string value, string otherValue, bool isLeft)
         {
             TableLayoutPanel pane = new TableLayoutPanel();
             pane.Dock = DockStyle.Fill;
@@ -156,11 +164,103 @@ namespace LocalHarness.Windows
             label.TextAlign = ContentAlignment.MiddleLeft;
             label.Padding = new Padding(6, 0, 0, 0);
 
-            RichTextBox view = CreateTextView(value, true);
+            RichTextBox view = CreateTextView(String.Empty, true);
             view.Dock = DockStyle.Fill;
+            AppendDiffRows(view, BuildDiffRows(isLeft ? value : otherValue, isLeft ? otherValue : value), isLeft);
             pane.Controls.Add(label, 0, 0);
             pane.Controls.Add(view, 0, 1);
             return pane;
+        }
+
+        private static System.Collections.Generic.List<DiffRow> BuildDiffRows(string leftText, string rightText)
+        {
+            string[] left = SplitLines(leftText);
+            string[] right = SplitLines(rightText);
+            int n = left.Length;
+            int m = right.Length;
+
+            // 避免超大文件导致 LCS 矩阵占用过多内存；超限时退化为逐行标记。
+            if ((long)n * m > 2000000L)
+            {
+                System.Collections.Generic.List<DiffRow> fallback = new System.Collections.Generic.List<DiffRow>();
+                int count = Math.Max(n, m);
+                for (int i = 0; i < count; i++)
+                {
+                    bool hasLeft = i < n;
+                    bool hasRight = i < m;
+                    fallback.Add(new DiffRow
+                    {
+                        Left = hasLeft ? left[i] : String.Empty,
+                        Right = hasRight ? right[i] : String.Empty,
+                        IsDelete = hasLeft,
+                        IsInsert = hasRight
+                    });
+                }
+                return fallback;
+            }
+
+            int[,] lcs = new int[n + 1, m + 1];
+            for (int i = n - 1; i >= 0; i--)
+                for (int j = m - 1; j >= 0; j--)
+                    lcs[i, j] = String.Equals(left[i], right[j], StringComparison.Ordinal)
+                        ? lcs[i + 1, j + 1] + 1
+                        : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+
+            System.Collections.Generic.List<DiffRow> rows = new System.Collections.Generic.List<DiffRow>();
+            int x = 0, y = 0;
+            while (x < n || y < m)
+            {
+                if (x < n && y < m && String.Equals(left[x], right[y], StringComparison.Ordinal))
+                {
+                    rows.Add(new DiffRow { Left = left[x], Right = right[y] });
+                    x++; y++;
+                }
+                else if (x < n && (y >= m || lcs[x + 1, y] >= lcs[x, y + 1]))
+                {
+                    rows.Add(new DiffRow { Left = left[x], Right = String.Empty, IsDelete = true });
+                    x++;
+                }
+                else
+                {
+                    rows.Add(new DiffRow { Left = String.Empty, Right = right[y], IsInsert = true });
+                    y++;
+                }
+            }
+            return rows;
+        }
+
+        private static string[] SplitLines(string value)
+        {
+            return (value ?? String.Empty).Replace("\r\n", "\n").Replace("\r", "\n").Split(new[] { "\n" }, StringSplitOptions.None);
+        }
+
+        private static void AppendDiffRows(RichTextBox box, System.Collections.Generic.List<DiffRow> rows, bool isLeft)
+        {
+            box.SuspendLayout();
+            try
+            {
+                box.Clear();
+                foreach (DiffRow row in rows)
+                {
+                    string line = isLeft ? row.Left : row.Right;
+                    bool changed = isLeft ? row.IsDelete : row.IsInsert;
+                    int start = box.TextLength;
+                    box.AppendText(line + Environment.NewLine);
+                    if (changed)
+                    {
+                        box.Select(start, Math.Max(1, line.Length));
+                        box.SelectionBackColor = isLeft ? Color.FromArgb(255, 220, 220) : Color.FromArgb(218, 242, 220);
+                        box.SelectionColor = Color.FromArgb(80, 30, 30);
+                    }
+                }
+                box.Select(0, 0);
+                box.SelectionBackColor = box.BackColor;
+                box.SelectionColor = box.ForeColor;
+            }
+            finally
+            {
+                box.ResumeLayout();
+            }
         }
 
         private static RichTextBox CreateTextView(string value, bool readOnly)
