@@ -59,6 +59,15 @@ The desktop toolbar provides **一键启动 Edge** and **设置浏览器目录**
 
 The dedicated profile keeps this automation session separate from the user's normal Edge profile. The app does not copy cookies or credentials from another browser profile.
 
+## Command history
+
+- Open **命令历史** from the main toolbar to review command requests handled during the current application session.
+- Search by command ID, executable, working directory, arguments, approval status, failure text, or captured stdout/stderr.
+- Inspect each record's approval status, exit code, duration, timeout/cancellation state, and captured output.
+- Copy the command request details or the full selected record. Arguments are displayed separately and are not presented as a shell command line.
+- History is session-only and is cleared when LocalHarness exits. It is capped at the latest 100 records, with captured stdout/stderr limited per record to bound memory use.
+- Viewing or copying history never re-executes a command and does not change the existing approval workflow.
+
 ## Safety
 
 - The app does not extract cookies, passwords, or other login credentials.
