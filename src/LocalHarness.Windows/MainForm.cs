@@ -36,6 +36,7 @@ namespace LocalHarness.Windows
         private bool _autoApproveL0;
         private bool _autoApproveL1;
         private bool _autoApproveL2;
+        private bool _autoApproveL3;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
         private readonly Button _settingsButton;
@@ -121,7 +122,7 @@ namespace LocalHarness.Windows
             _autoApprovalSettingsButton = MakeButton("自动审批策略", OpenAutoApprovalSettings);
             ToolTip autoApproveTip = new ToolTip();
             autoApproveTip.SetToolTip(_autoApprovalSettingsButton,
-                "配置本次程序会话的 L0/L1/L2 自动审批级别；关闭程序后全部恢复关闭。");
+                "配置本次程序会话的 L0/L1/L2/L3 自动审批级别；关闭程序后全部恢复关闭。");
             bar.Controls.Add(_autoApprovalSettingsButton);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 175;
@@ -1091,18 +1092,19 @@ namespace LocalHarness.Windows
         private void OpenAutoApprovalSettings(object sender, EventArgs e)
         {
             using (CommandAutoApprovalSettingsForm dialog =
-                new CommandAutoApprovalSettingsForm(_autoApproveL0, _autoApproveL1, _autoApproveL2))
+                new CommandAutoApprovalSettingsForm(_autoApproveL0, _autoApproveL1, _autoApproveL2, _autoApproveL3))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 _autoApproveL0 = dialog.EnableL0;
                 _autoApproveL1 = dialog.EnableL1;
                 _autoApproveL2 = dialog.EnableL2;
+                _autoApproveL3 = dialog.EnableL3;
                 Log("已更新本次会话自动审批策略：L0=" + _autoApproveL0 +
-                    "，L1=" + _autoApproveL1 + "，L2=" + _autoApproveL2 +
+                    "，L1=" + _autoApproveL1 + "，L2=" + _autoApproveL2 + "，L3=" + _autoApproveL3 +
                     "。未命中白名单的命令仍逐条审批。");
                 _autoApprovalSettingsButton.Text = "自动审批策略（" +
                     (_autoApproveL0 ? "0" : "") + (_autoApproveL1 ? "1" : "") +
-                    (_autoApproveL2 ? "2" : "") + "）";
+                    (_autoApproveL2 ? "2" : "") + (_autoApproveL3 ? "3" : "") + "）";
             }
         }
 
@@ -1245,7 +1247,8 @@ namespace LocalHarness.Windows
                         autoDecision.IsEligible &&
                         ((autoDecision.Level == CommandRiskLevel.L0 && _autoApproveL0) ||
                          (autoDecision.Level == CommandRiskLevel.L1 && _autoApproveL1) ||
-                         (autoDecision.Level == CommandRiskLevel.L2 && _autoApproveL2));
+                         (autoDecision.Level == CommandRiskLevel.L2 && _autoApproveL2) ||
+                         (autoDecision.Level == CommandRiskLevel.L3 && _autoApproveL3));
                     if (autoApproved)
                     {
                         approvalStatus = "自动批准 " + autoDecision.Level + "（" + autoDecision.Reason + "）";
