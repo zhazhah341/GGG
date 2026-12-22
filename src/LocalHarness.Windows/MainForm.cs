@@ -29,8 +29,7 @@ namespace LocalHarness.Windows
         private readonly Label _status;
         private string _workspace;
         private readonly string _workspaceSettingsFile;
-        private readonly string _autoApproveSettingsFile;
-        private readonly CheckBox _autoApproveReadOnlyCheckBox;
+        private readonly CheckBox _sessionAutoApproveCheckBox;
         private readonly Button _workspaceButton;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
@@ -67,7 +66,6 @@ namespace LocalHarness.Windows
             string appDataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness");
             Directory.CreateDirectory(appDataDirectory);
             _workspaceSettingsFile = Path.Combine(appDataDirectory, "workspace.path");
-            _autoApproveSettingsFile = Path.Combine(appDataDirectory, "auto-approve-readonly.enabled");
             _workspace = LoadWorkspacePath(_workspaceSettingsFile);
             if (String.IsNullOrWhiteSpace(_workspace))
                 _workspace = Path.Combine(appDataDirectory, "Workspace");
@@ -103,16 +101,16 @@ namespace LocalHarness.Windows
             _taskInput.KeyDown += TaskInput_KeyDown;
             _taskInput.Dock = DockStyle.Fill;
             _taskInput.MaxLength = 50000;
-            _autoApproveReadOnlyCheckBox = new CheckBox();
-            _autoApproveReadOnlyCheckBox.Text = "自动审批（受限只读）";
-            _autoApproveReadOnlyCheckBox.AutoSize = true;
-            _autoApproveReadOnlyCheckBox.Margin = new Padding(8, 8, 4, 3);
-            _autoApproveReadOnlyCheckBox.Checked = LoadAutoApproveSetting(_autoApproveSettingsFile);
-            _autoApproveReadOnlyCheckBox.CheckedChanged += AutoApproveReadOnly_CheckedChanged;
+            _sessionAutoApproveCheckBox = new CheckBox();
+            _sessionAutoApproveCheckBox.Text = "会话自动审批（标准权限）";
+            _sessionAutoApproveCheckBox.AutoSize = true;
+            _sessionAutoApproveCheckBox.Margin = new Padding(8, 8, 4, 3);
+            _sessionAutoApproveCheckBox.Checked = false;
+            _sessionAutoApproveCheckBox.CheckedChanged += SessionAutoApprove_CheckedChanged;
             ToolTip autoApproveTip = new ToolTip();
-            autoApproveTip.SetToolTip(_autoApproveReadOnlyCheckBox,
-                "默认关闭。开启后仅自动批准 System32 中的指定只读查询程序和受限参数；其他命令仍需逐条人工审批。");
-            bar.Controls.Add(_autoApproveReadOnlyCheckBox);
+            autoApproveTip.SetToolTip(_sessionAutoApproveCheckBox,
+                "默认关闭。开启后，本次程序会话中 GPT 提交的命令将自动批准并以当前 Windows 用户权限执行，包括文件修改和删除；不会自动提权。");
+            bar.Controls.Add(_sessionAutoApproveCheckBox);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 175;
             _sendTaskButton.Enabled = false;
@@ -883,36 +881,11 @@ namespace LocalHarness.Windows
             return content;
         }
 
-        private static bool LoadAutoApproveSetting(string settingsFile)
+        private void SessionAutoApprove_CheckedChanged(object sender, EventArgs e)
         {
-            try
-            {
-                return File.Exists(settingsFile) &&
-                    String.Equals(File.ReadAllText(settingsFile, Encoding.UTF8).Trim(),
-                        "true", StringComparison.OrdinalIgnoreCase);
-            }
-            catch { return false; }
-        }
-
-        private void AutoApproveReadOnly_CheckedChanged(object sender, EventArgs e)
-        {
-            try
-            {
-                File.WriteAllText(_autoApproveSettingsFile,
-                    _autoApproveReadOnlyCheckBox.Checked ? "true" : "false",
-                    new UTF8Encoding(false));
-                Log(_autoApproveReadOnlyCheckBox.Checked
-                    ? "已启用受限只读自动审批；非白名单命令仍需人工审批。"
-                    : "已关闭自动审批；所有本机命令均需人工审批。");
-            }
-            catch (Exception ex)
-            {
-                Log("保存自动审批设置失败：" + ex.Message);
-                MessageBox.Show(this, "无法保存自动审批设置，已关闭该选项。\r\n" + ex.Message,
-                    "设置保存失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                if (_autoApproveReadOnlyCheckBox.Checked)
-                    _autoApproveReadOnlyCheckBox.Checked = false;
-            }
+            Log(_sessionAutoApproveCheckBox.Checked
+                ? "已启用会话级标准权限自动审批；GPT 命令将以当前 Windows 用户权限自动执行。"
+                : "已关闭会话自动审批；后续命令恢复逐条人工审批。");
         }
 
         private void TaskInput_KeyDown(object sender, KeyEventArgs e)
@@ -922,55 +895,6 @@ namespace LocalHarness.Windows
             e.Handled = true;
             if (_sendTaskButton.Enabled && _taskCts == null)
                 SendTask(sender, EventArgs.Empty);
-        }
-
-        private bool CanAutoApproveReadOnlyCommand(CommandRequest request)
-        {
-            if (request == null || !_autoApproveReadOnlyCheckBox.Checked)
-                return false;
-
-            // 仅接受 System32 中的系统程序完整路径，避免 PATH/当前目录中的同名程序被自动批准。
-            if (String.IsNullOrWhiteSpace(request.Executable) || !Path.IsPathRooted(request.Executable))
-                return false;
-
-            string systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
-            string expectedPath;
-            string actualPath;
-            try
-            {
-                expectedPath = Path.GetFullPath(Path.Combine(systemDirectory,
-                    Path.GetFileName(request.Executable)));
-                actualPath = Path.GetFullPath(request.Executable);
-            }
-            catch { return false; }
-
-            if (!String.Equals(actualPath, expectedPath, StringComparison.OrdinalIgnoreCase) ||
-                !File.Exists(actualPath))
-                return false;
-
-            string name = Path.GetFileName(actualPath).ToLowerInvariant();
-            switch (name)
-            {
-                case "whoami.exe":
-                case "hostname.exe":
-                case "ipconfig.exe":
-                case "systeminfo.exe":
-                case "tasklist.exe":
-                case "driverquery.exe":
-                    return request.Arguments.Count == 0;
-                case "where.exe":
-                    if (request.Arguments.Count < 1 || request.Arguments.Count > 8)
-                        return false;
-                    foreach (string argument in request.Arguments)
-                    {
-                        if (String.IsNullOrEmpty(argument) ||
-                            !Regex.IsMatch(argument, @"^[A-Za-z0-9_.?*-]+$"))
-                            return false;
-                    }
-                    return true;
-                default:
-                    return false;
-            }
         }
 
         private IList<CommandRequest> ParseCommandRequests(string reply)
@@ -1097,10 +1021,10 @@ namespace LocalHarness.Windows
 
                     CommandExecutionResult commandResult = null;
                     string approvalStatus;
-                    if (CanAutoApproveReadOnlyCommand(request))
+                    if (_sessionAutoApproveCheckBox.Checked)
                     {
-                        approvalStatus = "自动批准（受限只读白名单）";
-                        Log("命令符合受限只读白名单，已自动批准：" + request.Id + " | " + request.Executable);
+                        approvalStatus = "自动批准（会话级标准权限）";
+                        Log("会话自动审批已生效，自动批准命令：" + request.Id + " | " + request.Executable);
                     }
                     else
                     {
@@ -1115,6 +1039,8 @@ namespace LocalHarness.Windows
                             {
                                 approvalStatus = "用户批准";
                                 Log("用户批准命令：" + request.Id + " | " + request.Executable);
+                                if (approval.EnableSessionAutoApprove)
+                                    _sessionAutoApproveCheckBox.Checked = true;
                             }
                         }
                     }
