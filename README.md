@@ -26,6 +26,10 @@ The Windows application project is `src/LocalHarness.Windows/LocalHarness.Window
 - Apply `create` and `replace` operations only after explicit confirmation. Existing files are backed up under `.localharness-backups`; a failed batch attempts rollback.
 - Browse workspace folders, preview approved text-file types, and search file names or text contents with bounded traversal.
 - Inspect Git repository status, changed-file diffs, recent commits, and branches using the system-installed `git.exe`; V1.2 Git integration is read-only.
+- Create workspace folders; rename files/folders; move multiple files with a destination preview and best-effort rollback.
+- Delete selected files to the Windows Recycle Bin only after a batch preview and explicit confirmation; folders are excluded from batch deletion.
+- Search by filename or text with an optional extension filter; text previews detect BOM-based encodings and apply lightweight syntax coloring for common source formats.
+- Browse `.localharness-backups` snapshots and restore approved text-file backups after confirmation; an existing target is backed up before restoration.
 
 ## File change protocol
 
@@ -70,3 +74,10 @@ msedge.exe --remote-debugging-port=9222 --user-data-dir="%LOCALAPPDATA%\\LocalHa
 ## Continuous integration
 
 GitHub Actions builds the solution on Windows Server 2022 with MSBuild and uploads the Release output as a build artifact.
+
+## V1.3 safety notes
+
+- File and folder operations remain confined to the configured workspace and reject reparse-point paths.
+- Batch move validates every target before starting and attempts to move already-processed files back if a later move fails.
+- Batch deletion is limited to files and uses the Windows Recycle Bin; it does not recursively delete folders.
+- Backup restoration is limited to approved text extensions and files up to 2 MB. Existing target content is copied to a new backup batch before replacement.
