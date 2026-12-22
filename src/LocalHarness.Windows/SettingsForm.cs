@@ -70,16 +70,17 @@ namespace LocalHarness.Windows
             TableLayoutPanel row = new TableLayoutPanel();
             row.Dock = DockStyle.Fill;
             row.ColumnCount = 2;
-            row.RowCount = 1;
+            row.RowCount = 2;
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+            row.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-            Panel textPanel = new Panel { Dock = DockStyle.Fill };
             Label heading = new Label
             {
                 Text = title,
-                Dock = DockStyle.Top,
-                Height = 24,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font(SystemFonts.DefaultFont, FontStyle.Bold)
             };
             Label detail = new Label
@@ -87,21 +88,21 @@ namespace LocalHarness.Windows
                 Text = description,
                 Dock = DockStyle.Fill,
                 ForeColor = SystemColors.GrayText,
-                AutoEllipsis = true
+                AutoEllipsis = true,
+                TextAlign = ContentAlignment.MiddleLeft
             };
-            textPanel.Controls.Add(detail);
-            textPanel.Controls.Add(heading);
-            row.Controls.Add(textPanel, 0, 0);
+            row.Controls.Add(heading, 0, 0);
+            row.Controls.Add(detail, 0, 1);
 
             Button choose = new Button
             {
                 Text = buttonText,
                 Size = new Size(138, 32),
-                Anchor = AnchorStyles.Right,
+                Anchor = AnchorStyles.Right | AnchorStyles.Top,
                 Margin = new Padding(0)
             };
             if (handler != null) choose.Click += handler;
-            row.Controls.Add(choose, 1, 0);
+            row.Controls.Add(choose, 1, 1);
             return row;
         }
     }
