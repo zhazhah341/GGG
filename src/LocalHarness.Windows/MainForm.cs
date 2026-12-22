@@ -107,6 +107,7 @@ namespace LocalHarness.Windows
             bar.Controls.Add(_edgeButton);
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
             bar.Controls.Add(MakeButton("命令历史", OpenCommandHistory));
+            bar.Controls.Add(MakeButton("任务模板", OpenTaskTemplates));
             _taskInput = new TextBox();
             _taskInput.Multiline = true;
             _taskInput.AcceptsReturn = true;
@@ -1663,6 +1664,24 @@ namespace LocalHarness.Windows
         {
             using (CommandHistoryForm dialog = new CommandHistoryForm(_commandHistory))
                 dialog.ShowDialog(this);
+        }
+
+        private void OpenTaskTemplates(object sender, EventArgs e)
+        {
+            string appDataDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness");
+            string templateFile = Path.Combine(appDataDirectory, "task-templates.xml");
+            using (TaskTemplateForm dialog = new TaskTemplateForm(_taskInput.Text, templateFile))
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK &&
+                    !String.IsNullOrWhiteSpace(dialog.SelectedTask))
+                {
+                    _taskInput.Text = dialog.SelectedTask;
+                    _taskInput.Focus();
+                    _taskInput.SelectionStart = _taskInput.TextLength;
+                    Log("已将任务模板载入输入框；尚未发送。");
+                }
+            }
         }
 
         private void ToggleLogWindow(object sender, EventArgs e)
