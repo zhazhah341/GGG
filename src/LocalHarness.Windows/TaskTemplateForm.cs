@@ -192,8 +192,13 @@ namespace LocalHarness.Windows
             }
 
             int index = _items.SelectedIndex;
+            TaskTemplate previous = null;
+            bool added = false;
             if (index >= 0 && index < _templates.Count)
+            {
+                previous = _templates[index];
                 _templates[index] = new TaskTemplate { Name = name, Content = content };
+            }
             else
             {
                 if (_templates.Count >= 100)
@@ -204,9 +209,19 @@ namespace LocalHarness.Windows
                 }
                 _templates.Add(new TaskTemplate { Name = name, Content = content });
                 index = _templates.Count - 1;
+                added = true;
             }
 
-            if (!PersistTemplates()) return;
+            if (!PersistTemplates())
+            {
+                // Keep the in-memory list consistent with disk when persistence fails.
+                if (added) _templates.RemoveAt(index);
+                else _templates[index] = previous;
+                RefreshItems();
+                if (_items.Items.Count > 0)
+                    _items.SelectedIndex = Math.Min(Math.Max(index, 0), _items.Items.Count - 1);
+                return;
+            }
             RefreshItems();
             _items.SelectedIndex = index;
         }
