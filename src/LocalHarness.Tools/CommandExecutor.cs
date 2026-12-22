@@ -80,11 +80,11 @@ namespace LocalHarness.Tools
                 Task completed = await Task.WhenAny(exited.Task, timeoutTask).ConfigureAwait(false);
                 if (completed != exited.Task)
                 {
-                    timedOut = !cancellationToken.IsCancellationRequested;
-                    cancelled = cancellationToken.IsCancellationRequested;
                     TryKill(process);
                 }
 
+                cancelled = cancellationToken.IsCancellationRequested;
+                timedOut = completed != exited.Task && !cancelled;
                 await exited.Task.ConfigureAwait(false);
                 process.WaitForExit();
 
