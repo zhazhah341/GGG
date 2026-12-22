@@ -28,6 +28,9 @@ namespace LocalHarness.Windows
         private readonly TextBox _location;
         private readonly TextBox _search;
         private readonly ComboBox _extensionFilter;
+        private readonly ComboBox _favorites;
+        private readonly List<string> _favoritePaths = new List<string>();
+        private bool _updatingFavorites;
         private readonly ListView _items;
         private readonly RichTextBox _preview;
         private readonly Label _status;
@@ -65,9 +68,15 @@ namespace LocalHarness.Windows
             _extensionFilter = new ComboBox { Width = 105, Height = 26, DropDownStyle = ComboBoxStyle.DropDownList };
             _extensionFilter.Items.AddRange(new object[] { "全部类型", ".cs", ".txt", ".md", ".json", ".xml", ".log" });
             _extensionFilter.SelectedIndex = 0;
+            _favorites = new ComboBox { Width = 150, Height = 26, DropDownStyle = ComboBoxStyle.DropDownList };
+            _favorites.SelectedIndexChanged += delegate { if (!_updatingFavorites) OpenFavorite(); };
             Button search = new Button { Text = "搜索工作区", Width = 100, Height = 28 };
             search.Click += delegate { SearchWorkspace(); };
             Button clear = new Button { Text = "清除搜索", Width = 82, Height = 28 };
+            Button addFavorite = new Button { Text = "收藏当前目录", Width = 94, Height = 28 };
+            addFavorite.Click += delegate { AddFavorite(); };
+            Button removeFavorite = new Button { Text = "移除收藏", Width = 76, Height = 28 };
+            removeFavorite.Click += delegate { RemoveFavorite(); };
             clear.Click += delegate { _search.Clear(); _extensionFilter.SelectedIndex = 0; ShowDirectory(_currentRelative); };
             Button newFolder = new Button { Text = "新建文件夹", Width = 92, Height = 28 };
             newFolder.Click += delegate { CreateFolder(); };
@@ -86,6 +95,9 @@ namespace LocalHarness.Windows
             toolbar.Controls.Add(search);
             toolbar.Controls.Add(_extensionFilter);
             toolbar.Controls.Add(clear);
+            toolbar.Controls.Add(_favorites);
+            toolbar.Controls.Add(addFavorite);
+            toolbar.Controls.Add(removeFavorite);
             toolbar.Controls.Add(newFolder);
             toolbar.Controls.Add(rename);
             toolbar.Controls.Add(move);
@@ -152,7 +164,91 @@ namespace LocalHarness.Windows
             Controls.Add(split);
             Controls.Add(_status);
             Controls.Add(toolbar);
+            RefreshFavorites();
             ShowDirectory(String.Empty);
+        }
+
+        private void AddFavorite()
+        {
+            string current = _currentRelative ?? String.Empty;
+            try
+            {
+                string full = String.IsNullOrEmpty(current) ? _root : _policy.Resolve(current);
+                if (!Directory.Exists(full)) throw new DirectoryNotFoundException("当前目录不存在。");
+                _policy.RejectReparsePoints(full);
+                if (_favoritePaths.Exists(x => String.Equals(x, current, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _status.Text = "该目录已在本次窗口的常用目录列表中。";
+                    return;
+                }
+                _favoritePaths.Add(current);
+                RefreshFavorites();
+                _status.Text = "已收藏目录（仅在当前文件管理窗口有效）：" +
+                    (String.IsNullOrEmpty(current) ? "工作区根目录" : current);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "收藏目录失败：\r\n" + ex.Message, "操作失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void RemoveFavorite()
+        {
+            int index = _favorites.SelectedIndex;
+            if (index < 0 || index >= _favoritePaths.Count)
+            {
+                MessageBox.Show(this, "请先从常用目录列表中选择一项。", "移除收藏",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string removed = _favoritePaths[index];
+            _favoritePaths.RemoveAt(index);
+            RefreshFavorites();
+            _status.Text = "已从本次窗口的常用目录列表移除：" +
+                (String.IsNullOrEmpty(removed) ? "工作区根目录" : removed);
+        }
+
+        private void OpenFavorite()
+        {
+            int index = _favorites.SelectedIndex;
+            if (index < 0 || index >= _favoritePaths.Count) return;
+            string relative = _favoritePaths[index];
+            try
+            {
+                string full = String.IsNullOrEmpty(relative) ? _root : _policy.Resolve(relative);
+                if (!Directory.Exists(full))
+                {
+                    _favoritePaths.RemoveAt(index);
+                    RefreshFavorites();
+                    throw new DirectoryNotFoundException("收藏目录已不存在，已从列表中移除。");
+                }
+                _policy.RejectReparsePoints(full);
+                ShowDirectory(relative);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "打开常用目录失败：\r\n" + ex.Message, "操作失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void RefreshFavorites()
+        {
+            _updatingFavorites = true;
+            try
+            {
+                _favorites.BeginUpdate();
+                _favorites.Items.Clear();
+                foreach (string path in _favoritePaths)
+                    _favorites.Items.Add(String.IsNullOrEmpty(path) ? "工作区根目录" : path);
+                _favorites.SelectedIndex = -1;
+            }
+            finally
+            {
+                _favorites.EndUpdate();
+                _updatingFavorites = false;
+            }
         }
 
         private void CreateFolder()
