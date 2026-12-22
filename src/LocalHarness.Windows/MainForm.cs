@@ -789,6 +789,27 @@ namespace LocalHarness.Windows
             return content;
         }
 
+        private IList<CommandRequest> ParseCommandRequests(string reply)
+        {
+            bool hasCommandMarker = !String.IsNullOrEmpty(reply) &&
+                reply.IndexOf("<<<LOCALHARNESS_COMMAND", StringComparison.OrdinalIgnoreCase) >= 0;
+            Log("本机命令申请扫描：回复字符数=" + (reply == null ? 0 : reply.Length) +
+                "，发现开始标记=" + hasCommandMarker + "。");
+            try
+            {
+                IList<CommandRequest> requests = new CommandRequestParser().Parse(reply);
+                Log("本机命令申请解析完成：识别到 " + requests.Count + " 条。");
+                if (requests.Count > 0)
+                    Log("ChatGPT 申请执行本机命令：" + requests.Count + " 条，逐条等待用户审批。");
+                return requests;
+            }
+            catch (Exception parseException)
+            {
+                Log("本机命令申请解析失败：" + parseException.GetType().Name + "：" + parseException.Message);
+                throw;
+            }
+        }
+
         private async void SendTask(object sender, EventArgs e)
         {
             CdpPage page = _page;
@@ -847,72 +868,100 @@ namespace LocalHarness.Windows
                 if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
                 LogPageSummary(conversationSummary);
 
-                bool hasCommandMarker = !String.IsNullOrEmpty(reply) &&
-                    reply.IndexOf("<<<LOCALHARNESS_COMMAND", StringComparison.OrdinalIgnoreCase) >= 0;
-                Log("本机命令申请扫描：回复字符数=" + (reply == null ? 0 : reply.Length) +
-                    "，发现开始标记=" + hasCommandMarker + "。");
-                IList<CommandRequest> commandRequests;
-                try
+                Queue<CommandRequest> pendingCommands = new Queue<CommandRequest>();
+                HashSet<string> handledCommandIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                IList<CommandRequest> firstRequests = ParseCommandRequests(reply);
+                foreach (CommandRequest request in firstRequests) pendingCommands.Enqueue(request);
+                const int MaxCommandFeedbackSteps = 20;
+                int feedbackSteps = 0;
+
+                while (pendingCommands.Count > 0)
                 {
-                    commandRequests = new CommandRequestParser().Parse(reply);
-                }
-                catch (Exception parseException)
-                {
-                    Log("本机命令申请解析失败：" + parseException.GetType().Name + "：" + parseException.Message);
-                    throw;
-                }
-                Log("本机命令申请解析完成：识别到 " + commandRequests.Count + " 条。");
-                if (commandRequests.Count > 0)
-                {
-                    Log("ChatGPT 申请执行本机命令：" + commandRequests.Count + " 条，逐条等待用户审批。");
-                    foreach (CommandRequest request in commandRequests)
+                    cts.Token.ThrowIfCancellationRequested();
+                    if (++feedbackSteps > MaxCommandFeedbackSteps)
                     {
-                        cts.Token.ThrowIfCancellationRequested();
-                        using (CommandApprovalForm approval = new CommandApprovalForm(request))
-                        {
-                            if (approval.ShowDialog(this) != DialogResult.OK)
-                            {
-                                Log("用户拒绝命令申请：" + request.Id + " | " + request.Executable);
-                                continue;
-                            }
-                        }
+                        Log("命令反馈循环达到安全上限 " + MaxCommandFeedbackSteps + "，已停止继续申请；请检查当前任务状态。");
+                        _status.Text = "状态：命令反馈达到上限，已停止";
+                        break;
+                    }
 
-                        Log("用户批准命令：" + request.Id + " | " + request.Executable);
-                        CommandExecutionResult commandResult = await new CommandExecutor().ExecuteAsync(
-                            request, cts.Token,
-                            delegate(CommandOutputLine line)
-                            {
-                                Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
-                            });
+                    CommandRequest request = pendingCommands.Dequeue();
+                    if (!handledCommandIds.Add(request.Id))
+                    {
+                        Log("忽略重复命令编号，防止重复执行：" + request.Id);
+                        continue;
+                    }
 
-                        Log("命令执行结束：" + request.Id +
-                            "，退出代码=" + commandResult.ExitCode +
-                            "，耗时=" + commandResult.Duration.TotalSeconds.ToString("0.0") + " 秒" +
-                            "，超时=" + commandResult.TimedOut +
-                            "，取消=" + commandResult.WasCancelled);
-                        if (commandResult.WasCancelled)
+                    CommandExecutionResult commandResult = null;
+                    string approvalStatus;
+                    using (CommandApprovalForm approval = new CommandApprovalForm(request))
+                    {
+                        if (approval.ShowDialog(this) != DialogResult.OK)
                         {
-                            _status.Text = "状态：命令已取消";
-                            return;
-                        }
-                        if (commandResult.TimedOut)
-                        {
-                            MessageBox.Show(this, "命令执行超时，进程已尝试终止。\r\n命令：" +
-                                request.Executable + "\r\n退出代码：" + commandResult.ExitCode,
-                                "命令超时", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        }
-                        else if (commandResult.ExitCode != 0)
-                        {
-                            MessageBox.Show(this, "命令执行失败。详细 stdout / stderr 已记录在日志窗口。\r\n退出代码：" +
-                                commandResult.ExitCode, "命令执行失败",
-                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            approvalStatus = "用户拒绝";
+                            Log("用户拒绝命令申请：" + request.Id + " | " + request.Executable);
                         }
                         else
                         {
-                            Log("命令执行成功：" + request.Id);
+                            approvalStatus = "用户批准";
+                            Log("用户批准命令：" + request.Id + " | " + request.Executable);
+                            commandResult = await new CommandExecutor().ExecuteAsync(
+                                request, cts.Token,
+                                delegate(CommandOutputLine line)
+                                {
+                                    Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
+                                });
+
+                            Log("命令执行结束：" + request.Id +
+                                "，退出代码=" + commandResult.ExitCode +
+                                "，耗时=" + commandResult.Duration.TotalSeconds.ToString("0.0") + " 秒" +
+                                "，超时=" + commandResult.TimedOut +
+                                "，取消=" + commandResult.WasCancelled);
+                            if (commandResult.WasCancelled)
+                            {
+                                _status.Text = "状态：命令已取消";
+                                return;
+                            }
+                            if (commandResult.TimedOut)
+                            {
+                                MessageBox.Show(this, "命令执行超时，进程已尝试终止。\r\n命令：" +
+                                    request.Executable + "\r\n退出代码：" + commandResult.ExitCode,
+                                    "命令超时", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                            else if (commandResult.ExitCode != 0)
+                            {
+                                MessageBox.Show(this, "命令执行失败。详细 stdout / stderr 已记录在日志窗口。\r\n退出代码：" +
+                                    commandResult.ExitCode, "命令执行失败",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                            else
+                            {
+                                Log("命令执行成功：" + request.Id);
+                            }
                         }
                     }
+
+                    // 每条命令（包括被拒绝的申请）都单独反馈，GPT 据此决定是否继续。
+                    string feedbackMessage = CommandSystemPrompt.BuildCommandFeedback(
+                        request, approvalStatus, commandResult);
+                    Log("正在将命令处理结果回传 ChatGPT：" + request.Id + "，状态=" + approvalStatus + "。");
+                    reply = await page.SendAndWaitForReplyAsync(
+                        feedbackMessage, TimeSpan.FromMinutes(5), cts.Token);
+                    if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
+
+                    string updatedSummary = await page.ReadPageSummaryAsync(cts.Token);
+                    if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
+                    LogPageSummary(updatedSummary);
+
+                    IList<CommandRequest> nextRequests = ParseCommandRequests(reply);
+                    foreach (CommandRequest nextRequest in nextRequests)
+                        pendingCommands.Enqueue(nextRequest);
+                    Log("命令结果反馈完成：GPT 返回 " + nextRequests.Count +
+                        " 条后续命令申请；待处理=" + pendingCommands.Count + "。");
                 }
+
+                if (pendingCommands.Count == 0)
+                    Log("本轮命令反馈闭环结束。");
 
                 WorkspacePathPolicy policy = new WorkspacePathPolicy(_workspace);
                 IList<FileChangeInstruction> changes =
