@@ -96,10 +96,8 @@ namespace LocalHarness.Windows
             Button choose = new Button
             {
                 Text = buttonText,
-                Width = 138,
-                Height = 28,
-                Anchor = AnchorStyles.Right,
-                Margin = new Padding(4, 0, 4, 0)
+                Dock = DockStyle.Fill,
+                Margin = new Padding(6, 24, 6, 24)
             };
             if (handler != null) choose.Click += handler;
             row.Controls.Add(choose, 1, 0);
