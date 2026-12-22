@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Security.Cryptography;
 using System.Windows.Forms;
 using LocalHarness.Tools;
 
@@ -16,6 +17,7 @@ namespace LocalHarness.Windows
             public string Batch;
             public long Length;
             public DateTime Modified;
+            public string Sha256;
         }
 
         private readonly string _root;
@@ -115,7 +117,8 @@ namespace LocalHarness.Windows
                             OriginalRelativePath = original,
                             Batch = relativeToBackup.Substring(0, slash),
                             Length = info.Length,
-                            Modified = info.LastWriteTime
+                            Modified = info.LastWriteTime,
+                            Sha256 = info.Length <= 2 * 1024 * 1024 ? ComputeSha256(file) : null
                         };
                         ListViewItem item = new ListViewItem(entry.Batch);
                         item.SubItems.Add(entry.OriginalRelativePath);
@@ -153,6 +156,9 @@ namespace LocalHarness.Windows
                 if (!File.Exists(backup)) throw new FileNotFoundException("备份文件不存在。");
                 if (new FileInfo(backup).Length > 2 * 1024 * 1024)
                     throw new InvalidOperationException("备份文件超过 2 MB 恢复上限。");
+                if (String.IsNullOrEmpty(entry.Sha256) ||
+                    !String.Equals(ComputeSha256(backup), entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("备份内容与列表读取时的校验值不一致；文件可能已损坏或被替换，请刷新列表后重试。");
             }
             catch (Exception ex)
             {
@@ -176,6 +182,10 @@ namespace LocalHarness.Windows
                 string directory = Path.GetDirectoryName(target);
                 _policy.RejectReparsePoints(directory);
                 Directory.CreateDirectory(directory);
+                _policy.RejectReparsePoints(directory);
+                _policy.RejectReparsePoints(target);
+                if (File.Exists(target) != targetExists)
+                    throw new IOException("目标文件状态已变化，请刷新后重试。");
 
                 if (File.Exists(target))
                 {
@@ -186,10 +196,15 @@ namespace LocalHarness.Windows
                     Directory.CreateDirectory(Path.GetDirectoryName(currentBackup));
                     _policy.RejectReparsePoints(currentBackup);
                     File.Copy(target, currentBackup, false);
+                    if (!String.Equals(ComputeSha256(target), ComputeSha256(currentBackup), StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("恢复前备份校验失败，已停止覆盖目标文件。");
                 }
 
                 temp = Path.Combine(directory, ".lh-restore-" + Guid.NewGuid().ToString("N") + ".tmp");
                 File.Copy(backup, temp, false);
+                if (!String.Equals(ComputeSha256(temp), entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("临时恢复文件校验失败，已停止覆盖目标文件。");
+                _policy.RejectReparsePoints(target);
                 if (File.Exists(target)) File.Replace(temp, target, null);
                 else File.Move(temp, target);
                 temp = null;
@@ -207,6 +222,16 @@ namespace LocalHarness.Windows
             finally
             {
                 try { if (temp != null && File.Exists(temp)) File.Delete(temp); } catch { }
+            }
+        }
+
+        private static string ComputeSha256(string path)
+        {
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                byte[] hash = sha.ComputeHash(stream);
+                return BitConverter.ToString(hash).Replace("-", String.Empty);
             }
         }
 
