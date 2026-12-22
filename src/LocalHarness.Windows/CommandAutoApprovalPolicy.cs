@@ -188,12 +188,23 @@ namespace LocalHarness.Windows
                 }
 
                 string extension = Path.GetExtension(arg);
-                if (Eq(extension, ".csproj") || Eq(extension, ".fsproj") || Eq(extension, ".vbproj") ||
-                    Eq(extension, ".sln") || Eq(extension, ".slnx") || Eq(extension, ".dll"))
+                bool projectFile = Eq(extension, ".csproj") || Eq(extension, ".fsproj") ||
+                    Eq(extension, ".vbproj") || Eq(extension, ".sln") ||
+                    Eq(extension, ".slnx") || Eq(extension, ".dll");
+                bool existingRelativeTarget = false;
+                if (!arg.StartsWith("-", StringComparison.Ordinal))
                 {
-                    if (!IsSafeWorkspacePathArgument(arg, working, root))
-                        return false;
+                    try
+                    {
+                        string candidate = Path.GetFullPath(Path.Combine(working, arg));
+                        existingRelativeTarget = File.Exists(candidate) || Directory.Exists(candidate);
+                    }
+                    catch { return false; }
                 }
+
+                if ((projectFile || existingRelativeTarget) &&
+                    !IsSafeWorkspacePathArgument(arg, working, root))
+                    return false;
             }
             return true;
         }
