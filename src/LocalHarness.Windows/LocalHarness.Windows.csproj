@@ -60,6 +60,8 @@
     <Compile Include="WorkspaceBackupForm.cs" />
     <Compile Include="GitIntegrationForm.cs" />
     <Compile Include="CommandApprovalForm.cs" />
+    <Compile Include="CommandAutoApprovalPolicy.cs" />
+    <Compile Include="CommandAutoApprovalSettingsForm.cs" />
     <Compile Include="CommandHistoryForm.cs" />
     <Compile Include="SettingsForm.cs" />
     <Compile Include="TaskTemplateForm.cs" />
