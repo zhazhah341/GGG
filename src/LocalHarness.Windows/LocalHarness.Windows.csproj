@@ -54,6 +54,7 @@
     <Compile Include="WorkspaceChangePreviewForm.cs" />
     <Compile Include="DiffMergeForm.cs" />
     <Compile Include="CommandApprovalForm.cs" />
+    <Compile Include="CommandSystemPrompt.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
