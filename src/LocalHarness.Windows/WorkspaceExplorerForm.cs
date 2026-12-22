@@ -294,6 +294,7 @@ namespace LocalHarness.Windows
             string destinationFolder = PromptForText("复制文件",
                 "目标文件夹相对路径（留空表示工作区根目录）：", _currentRelative);
             if (destinationFolder == null) return;
+            destinationFolder = String.IsNullOrWhiteSpace(destinationFolder) ? String.Empty : destinationFolder.Trim();
 
             List<string> sources = new List<string>();
             List<string> targets = new List<string>();
@@ -371,6 +372,7 @@ namespace LocalHarness.Windows
             }
             catch (Exception ex)
             {
+                string cleanupWarning = String.Empty;
                 if (!String.IsNullOrEmpty(activeTemporary))
                 {
                     try
@@ -378,14 +380,18 @@ namespace LocalHarness.Windows
                         _policy.RejectReparsePoints(activeTemporary);
                         if (File.Exists(activeTemporary)) File.Delete(activeTemporary);
                     }
-                    catch { }
+                    catch (Exception cleanupError)
+                    {
+                        cleanupWarning = "\r\n临时文件清理失败，请检查：" + activeTemporary +
+                            "\r\n清理原因：" + cleanupError.Message;
+                    }
                 }
                 ShowDirectory(_currentRelative);
                 string partial = completed.Count == 0
                     ? "尚未完成任何文件复制。"
                     : "已成功复制 " + completed.Count + " 个文件；这些文件保留在目标目录中：\r\n" +
                         String.Join("\r\n", completed.ToArray());
-                MessageBox.Show(this, "批量复制中断。\r\n" + partial + "\r\n\r\n原因：" + ex.Message,
+                MessageBox.Show(this, "批量复制中断。\r\n" + partial + cleanupWarning + "\r\n\r\n原因：" + ex.Message,
                     "部分完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
