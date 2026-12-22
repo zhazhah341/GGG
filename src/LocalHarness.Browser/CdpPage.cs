@@ -192,7 +192,8 @@ namespace LocalHarness.Browser
                 "  editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));" +
                 " }" +
                 " var actual=editorText(editor);" +
-                " if(norm(actual)!==norm(text))return 'ERROR: COMPOSER_TEXT_NOT_CONFIRMED; selector='+editorSelector+'; tag='+editor.tagName+'; testid='+(editor.getAttribute('data-testid')||'')+'; expectedLength='+text.length+'; actualLength='+actual.length+'; actualPreview='+JSON.stringify(actual.slice(0,160));" +
+                " var normalizedActual=norm(actual),normalizedExpected=norm(text),diffAt=0;while(diffAt<normalizedActual.length&&diffAt<normalizedExpected.length&&normalizedActual.charAt(diffAt)===normalizedExpected.charAt(diffAt))diffAt++;" +
+                " if(normalizedActual!==normalizedExpected)return 'ERROR: COMPOSER_TEXT_NOT_CONFIRMED; selector='+editorSelector+'; tag='+editor.tagName+'; testid='+(editor.getAttribute('data-testid')||'')+'; expectedLength='+text.length+'; actualLength='+actual.length+'; normalizedExpectedLength='+normalizedExpected.length+'; normalizedActualLength='+normalizedActual.length+'; firstMismatch='+diffAt+'; expectedAround='+JSON.stringify(normalizedExpected.slice(Math.max(0,diffAt-30),diffAt+60))+'; actualAround='+JSON.stringify(normalizedActual.slice(Math.max(0,diffAt-30),diffAt+60))+'; actualTail='+JSON.stringify(actual.slice(-100));" +
                 " var form=editor.closest('form');var send=null;var candidates=[];" +
                 " var buttonSelector='button,[role=\"button\"],input[type=\"submit\"]';" +
                 " var pool=form?form.querySelectorAll(buttonSelector):document.querySelectorAll(buttonSelector);" +
