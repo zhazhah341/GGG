@@ -9,17 +9,19 @@ namespace LocalHarness.Windows
         private readonly CheckBox _l0;
         private readonly CheckBox _l1;
         private readonly CheckBox _l2;
+        private readonly CheckBox _l3;
 
         public bool EnableL0 { get { return _l0.Checked; } }
         public bool EnableL1 { get { return _l1.Checked; } }
         public bool EnableL2 { get { return _l2.Checked; } }
+        public bool EnableL3 { get { return _l3.Checked; } }
 
-        public CommandAutoApprovalSettingsForm(bool l0, bool l1, bool l2)
+        public CommandAutoApprovalSettingsForm(bool l0, bool l1, bool l2, bool l3)
         {
             Text = "自动审批策略";
             Width = 560;
-            Height = 390;
-            MinimumSize = new Size(520, 350);
+            Height = 470;
+            MinimumSize = new Size(540, 430);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -29,9 +31,10 @@ namespace LocalHarness.Windows
             root.Dock = DockStyle.Fill;
             root.Padding = new Padding(14);
             root.ColumnCount = 1;
-            root.RowCount = 6;
+            root.RowCount = 7;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
@@ -40,7 +43,7 @@ namespace LocalHarness.Windows
 
             Label intro = new Label
             {
-                Text = "仅对受信任安装目录中的 Git/dotnet 绝对路径、匹配参数和真实工作区目录自动审批。未命中规则、脚本宿主及工作区外命令始终逐条确认。",
+                Text = "仅对 Git/.NET 内置命令、受限参数和目标路径自动审批。L0-L2 限于工作区；L3 扩展到当前用户普通目录，敏感目录和系统位置仍需人工审批。",
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft
             };
@@ -52,22 +55,24 @@ namespace LocalHarness.Windows
             root.Controls.Add(_l0, 0, 1);
             root.Controls.Add(_l1, 0, 2);
             root.Controls.Add(_l2, 0, 3);
+            _l3 = new CheckBox { Text = "L3 · 全局普通操作（当前用户普通目录内 Git 查询/暂存、dotnet build/test）", Checked = l3, Dock = DockStyle.Fill, AutoSize = true };
+            root.Controls.Add(_l3, 0, 4);
 
             Label warning = new Label
             {
-                Text = "注意：L1 构建/测试可能执行项目自定义目标；L2 清理/恢复可能删除未提交内容。请仅对可信工作区启用。L3 系统级操作、安装下载、提权和安全防护变更不会自动批准。",
+                Text = "注意：L1/L3 构建/测试可能执行项目自定义目标；L2 清理/恢复可能删除未提交内容。请仅对可信工作区启用。L3 仅限当前用户配置文件中的普通目录，并排除 AppData、凭据/密钥目录、重解析点及系统位置。安装下载、注册表、提权和安全防护变更不会自动批准。",
                 Dock = DockStyle.Fill,
                 ForeColor = Color.DarkRed,
                 TextAlign = ContentAlignment.MiddleLeft
             };
-            root.Controls.Add(warning, 0, 4);
+            root.Controls.Add(warning, 0, 5);
 
             FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
             Button save = new Button { Text = "应用到本次会话", Width = 130, DialogResult = DialogResult.OK };
             Button cancel = new Button { Text = "取消", Width = 90, DialogResult = DialogResult.Cancel };
             buttons.Controls.Add(save);
             buttons.Controls.Add(cancel);
-            root.Controls.Add(buttons, 0, 5);
+            root.Controls.Add(buttons, 0, 6);
 
             Controls.Add(root);
             AcceptButton = save;
