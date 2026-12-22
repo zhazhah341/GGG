@@ -51,6 +51,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="MainForm.cs" />
+    <Compile Include="AssemblyInfo.cs" />
     <Compile Include="WorkspaceChangePreviewForm.cs" />
     <Compile Include="DiffMergeForm.cs" />
     <Compile Include="CommandApprovalForm.cs" />
