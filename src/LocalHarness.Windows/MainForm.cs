@@ -171,7 +171,7 @@ namespace LocalHarness.Windows
 
             Log("Local Harness 已启动。");
             Log("Workspace: " + _workspace);
-            Log("当前功能：连接 Edge ChatGPT、手动确认发送任务、等待回复、保存结果、预览并确认本地文件变更。");
+            Log("当前功能：连接 Edge ChatGPT、发送任务、等待回复、保存结果、预览并确认本地文件变更。");
         }
 
         private static Button MakeButton(string text, EventHandler handler)
@@ -818,11 +818,6 @@ namespace LocalHarness.Windows
                     return;
                 }
             }
-            if (MessageBox.Show(this, "即将把以下任务发送到当前 ChatGPT 对话：\r\n\r\n" +
-                (task.Length > 1200 ? task.Substring(0, 1200) + "\r\n...(预览截断)" : task),
-                "确认发送", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                return;
-
             CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMinutes(30));
             _taskCts = cts;
             _sendTaskButton.Enabled = false;
@@ -835,7 +830,7 @@ namespace LocalHarness.Windows
             _status.Text = "状态：正在等待 ChatGPT 回复";
             try
             {
-                Log("开始执行单条任务（用户已确认发送）。");
+                Log("开始执行单条任务（已自动发送，无发送确认弹窗）。");
                 string submittedTask = CommandSystemPrompt.BuildTaskPrompt(task);
                 string reply = await page.SendAndWaitForReplyAsync(
                     submittedTask, TimeSpan.FromMinutes(5), cts.Token);
