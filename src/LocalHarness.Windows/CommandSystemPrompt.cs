@@ -19,7 +19,7 @@ namespace LocalHarness.Windows
             prompt.AppendLine("<<<LOCALHARNESS_COMMAND");
             prompt.AppendLine("id: cmd-001");
             prompt.AppendLine("executable: dotnet");
-            prompt.AppendLine("working_directory: C:\\\\Projects\\\\Example");
+            prompt.AppendLine("working_directory: C:\\Projects\\Example");
             prompt.AppendLine("arguments:");
             prompt.AppendLine("  - --info");
             prompt.AppendLine("timeout_seconds: 120");
