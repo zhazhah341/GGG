@@ -29,6 +29,7 @@
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="Microsoft.VisualBasic" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LocalHarness.Core\LocalHarness.Core.csproj">
@@ -55,6 +56,7 @@
     <Compile Include="WorkspaceChangePreviewForm.cs" />
     <Compile Include="DiffMergeForm.cs" />
     <Compile Include="WorkspaceExplorerForm.cs" />
+    <Compile Include="WorkspaceBackupForm.cs" />
     <Compile Include="GitIntegrationForm.cs" />
     <Compile Include="CommandApprovalForm.cs" />
     <Compile Include="CommandSystemPrompt.cs" />
