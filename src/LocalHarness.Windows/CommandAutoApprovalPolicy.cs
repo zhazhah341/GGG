@@ -51,20 +51,15 @@ namespace LocalHarness.Windows
                 return denied;
             }
 
+            // 按可执行文件名识别命令类型，不对工具的安装位置、绝对路径或目录做白名单判断。
+            // 自动审批边界由下方的命令参数模式、工作目录和目标路径检查决定。
             string executable = request.Executable.Trim();
             string name;
-            string executablePath;
-            try
-            {
-                executablePath = Path.GetFullPath(executable);
-                name = Path.GetFileName(executablePath).ToLowerInvariant();
-            }
+            try { name = Path.GetFileName(executable).ToLowerInvariant(); }
             catch { return denied; }
-            if (name.Length == 0 || !Path.IsPathRooted(executable) ||
-                !File.Exists(executablePath) || HasFileReparsePoint(executablePath) ||
-                executable.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+            if (name.Length == 0 || executable.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
             {
-                denied.Reason = "自动审批要求可验证的绝对可执行文件路径";
+                denied.Reason = "无法识别允许的 Git/.NET 命令类型";
                 return denied;
             }
 
@@ -246,12 +241,6 @@ namespace LocalHarness.Windows
                 arg == "--receive-pack" || arg == "--config-env";
         }
 
-
-        private static bool HasFileReparsePoint(string path)
-        {
-            try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
-            catch { return true; }
-        }
 
         private static bool IsWithin(string path, string root)
         {
