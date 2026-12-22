@@ -1,6 +1,6 @@
 # LocalHarness
 
-LocalHarness is a Windows Forms application for connecting to a locally running Microsoft Edge Chromium instance through the Chrome DevTools Protocol (CDP).
+LocalHarness is a Windows Forms desktop application that connects to a locally running Microsoft Edge Chromium instance through the Chrome DevTools Protocol (CDP).
 
 ## Requirements
 
@@ -10,11 +10,50 @@ LocalHarness is a Windows Forms application for connecting to a locally running 
 - C# language version 7.3
 - Microsoft Edge (Chromium)
 
-## Open the solution
+## Open and build
 
-Open `LocalHarness.sln` in Visual Studio 2022. Select **Release** or **Debug**, then build the solution.
+Open `LocalHarness.sln` in Visual Studio 2022, select **Release** or **Debug**, and build the solution.
 
 The Windows application project is `src/LocalHarness.Windows/LocalHarness.Windows.csproj`.
+
+## Current features
+
+- Discover and connect to an existing local Edge CDP session at `127.0.0.1:9222`.
+- Read the current ChatGPT page title, URL, and latest assistant response.
+- Enter a task in the desktop app; sending requires an explicit confirmation click.
+- Wait for the assistant response, preserve code fences, and save the result under the LocalHarness workspace's `ChatGPT` folder.
+- Parse `LOCALHARNESS_FILE` blocks from a response and preview current/proposed file contents.
+- Apply `create` and `replace` operations only after explicit confirmation. Existing files are backed up under `.localharness-backups`; a failed batch attempts rollback.
+
+## File change protocol
+
+A response may include one or more blocks in this format:
+
+```text
+<<<LOCALHARNESS_FILE
+path: src/Example.cs
+action: replace
+>>>
+完整文件源码
+<<<END_LOCALHARNESS_FILE>>>
+```
+
+Only text files with approved extensions are accepted. Paths are resolved inside the workspace and checked for traversal and reparse-point escapes. Deletion, shell commands, scripts, and generated executables are not automatically run or applied.
+
+## Edge startup
+
+Start Edge with a dedicated profile and local debugging port, then sign in normally:
+
+```powershell
+msedge.exe --remote-debugging-port=9222 --user-data-dir="%LOCALAPPDATA%\\LocalHarness\\EdgeProfile" https://chatgpt.com/
+```
+
+## Safety
+
+- The app does not extract cookies, passwords, or other login credentials.
+- Task sending is initiated by a user click and uses the visible ChatGPT composer.
+- It does not bypass sign-in, CAPTCHA, or security confirmations.
+- File changes require a review and confirmation step; generated code is never executed automatically.
 
 ## Projects
 
@@ -24,15 +63,8 @@ The Windows application project is `src/LocalHarness.Windows/LocalHarness.Window
 | LocalHarness.Browser | Edge CDP discovery and browser communication |
 | LocalHarness.Core | Shared contracts, protocol and task state |
 | LocalHarness.Persistence | Persistence initialization |
-| LocalHarness.Tools | Workspace path policy and file service |
+| LocalHarness.Tools | Workspace path policy, file protocol and guarded file application |
 
-## Safety notes
+## Continuous integration
 
-- The application connects to a browser instance explicitly started with a local CDP debugging port.
-- It does not implement credential or cookie extraction.
-- Review generated file changes before applying them.
-- Do not run untrusted generated scripts or executables.
-
-## Build
-
-The GitHub Actions workflow builds the solution on a Windows runner and uploads the Release output as an artifact.
+GitHub Actions builds the solution on Windows Server 2022 with MSBuild and uploads the Release output as a build artifact.

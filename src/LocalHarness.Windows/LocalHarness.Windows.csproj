@@ -1,0 +1,61 @@
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{A5555555-5555-4555-8555-555555555555}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>LocalHarness.Windows</RootNamespace>
+    <AssemblyName>LocalHarness</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <LangVersion>7.3</LangVersion>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+    <StartupObject>LocalHarness.Windows.Program</StartupObject>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <OutputPath>bin\Debug\</OutputPath>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <PackageReference Include="Markdig" Version="0.37.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LocalHarness.Core\LocalHarness.Core.csproj">
+      <Project>{A1111111-1111-4111-8111-111111111111}</Project>
+      <Name>LocalHarness.Core</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\LocalHarness.Persistence\LocalHarness.Persistence.csproj">
+      <Project>{A2222222-2222-4222-8222-222222222222}</Project>
+      <Name>LocalHarness.Persistence</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\LocalHarness.Tools\LocalHarness.Tools.csproj">
+      <Project>{A3333333-3333-4333-8333-333333333333}</Project>
+      <Name>LocalHarness.Tools</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\LocalHarness.Browser\LocalHarness.Browser.csproj">
+      <Project>{A4444444-4444-4444-8444-444444444444}</Project>
+      <Name>LocalHarness.Browser</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="MainForm.cs" />
+    <Compile Include="AssemblyInfo.cs" />
+    <Compile Include="WorkspaceChangePreviewForm.cs" />
+    <Compile Include="DiffMergeForm.cs" />
+    <Compile Include="CommandApprovalForm.cs" />
+    <Compile Include="CommandSystemPrompt.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
