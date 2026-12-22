@@ -264,10 +264,15 @@ namespace LocalHarness.Browser
         {
             return
                 "(function() {" +
-                " var main=document.querySelector('main');" +
-                " if(!main) return 'ERROR: MAIN_NOT_FOUND';" +
-                // Ignore hidden messages left mounted by ChatGPT's SPA when another chat is opened.
+                // Use the same visible-main selection as the full-transcript reader.
+                // ChatGPT may keep a hidden or zero-sized MAIN mounted before the live conversation.
                 " function isVisible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var st=window.getComputedStyle(p);if(st.display==='none'||st.visibility==='hidden'||st.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}return true;}" +
+                " function hasBox(el){var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
+                " var mainCandidates=Array.prototype.slice.call(document.querySelectorAll('main')).filter(function(x){return isVisible(x)&&hasBox(x);});" +
+                " var main=mainCandidates.length?mainCandidates[mainCandidates.length-1]:null;" +
+                " var mainSource=main?'visible-main':'root-fallback';" +
+                " if(!main){var appRoot=document.getElementById('root');if(appRoot&&isVisible(appRoot)&&hasBox(appRoot))main=appRoot;}" +
+                " if(!main) return 'ERROR: MAIN_NOT_FOUND; mains='+document.querySelectorAll('main').length+'; root='+!!document.getElementById('root');" +
                 " var roots=Array.prototype.slice.call(main.querySelectorAll('[data-thread-find-target=\"conversation\"]')).filter(isVisible);" +
                 " var scope=roots.length?roots[roots.length-1]:main;" +
                 " var nodes=Array.prototype.slice.call(scope.querySelectorAll('[data-chatgpt-search-unit-key$=\":assistant\"],[data-content-search-unit-key$=\":assistant\"]')).filter(isVisible);" +
