@@ -75,6 +75,14 @@ The dedicated profile keeps this automation session separate from the user's nor
 - Export writes the current template collection to an XML file. Import validates the file before changing the collection, rejects files over 5 MB, skips case-insensitive duplicate names, and requires confirmation before merging new templates.
 - Loading a template only fills the task input box. It does not send the task, run a command, or bypass command approval.
 
+## Session auto-approval levels
+
+- Open **自动审批策略** to independently enable L0 (read-only queries), L1 (workspace build/test and Git staging), and L2 (workspace cleanup/restore) for the current application session.
+- All levels are disabled by default and reset when LocalHarness exits. Commands are auto-approved only when a local allowlist matches the executable, argument pattern, working directory, and enabled risk level.
+- Unknown commands, shell/script hosts, commands outside the workspace, system configuration, registry changes, installation/download, privilege elevation, and security-protection changes are never auto-approved by these levels.
+- L1 build/test commands may execute project-defined build targets. L2 cleanup/restore commands may remove uncommitted workspace content. Enable these levels only for workspaces and projects you trust.
+- Every automatic approval is recorded in **命令历史** with its level and matched-rule reason. Commands that do not match a rule continue to require individual approval.
+
 ## Command history
 
 - Open **命令历史** from the main toolbar to review command requests handled during the current application session.
