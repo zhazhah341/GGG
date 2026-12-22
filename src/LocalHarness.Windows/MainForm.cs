@@ -847,10 +847,24 @@ namespace LocalHarness.Windows
                 if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
                 LogPageSummary(conversationSummary);
 
-                IList<CommandRequest> commandRequests = new CommandRequestParser().Parse(reply);
+                bool hasCommandMarker = !String.IsNullOrEmpty(reply) &&
+                    reply.IndexOf("<<<LOCALHARNESS_COMMAND", StringComparison.OrdinalIgnoreCase) >= 0;
+                Log("本机命令申请扫描：回复字符数=" + (reply == null ? 0 : reply.Length) +
+                    "，发现开始标记=" + hasCommandMarker + "。");
+                IList<CommandRequest> commandRequests;
+                try
+                {
+                    commandRequests = new CommandRequestParser().Parse(reply);
+                }
+                catch (Exception parseException)
+                {
+                    Log("本机命令申请解析失败：" + parseException.GetType().Name + "：" + parseException.Message);
+                    throw;
+                }
+                Log("本机命令申请解析完成：识别到 " + commandRequests.Count + " 条。");
                 if (commandRequests.Count > 0)
                 {
-                    Log("ChatGPT 申请执行本机命令：" + commandRequests.Count + " 条。");
+                    Log("ChatGPT 申请执行本机命令：" + commandRequests.Count + " 条，逐条等待用户审批。");
                     foreach (CommandRequest request in commandRequests)
                     {
                         cts.Token.ThrowIfCancellationRequested();
