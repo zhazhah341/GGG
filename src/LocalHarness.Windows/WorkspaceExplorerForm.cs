@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using Microsoft.VisualBasic.FileIO;
 using LocalHarness.Tools;
 
 namespace LocalHarness.Windows
@@ -23,6 +25,7 @@ namespace LocalHarness.Windows
         private readonly WorkspacePathPolicy _policy;
         private readonly TextBox _location;
         private readonly TextBox _search;
+        private readonly ComboBox _extensionFilter;
         private readonly ListView _items;
         private readonly RichTextBox _preview;
         private readonly Label _status;
@@ -47,33 +50,52 @@ namespace LocalHarness.Windows
 
             FlowLayoutPanel toolbar = new FlowLayoutPanel();
             toolbar.Dock = DockStyle.Top;
-            toolbar.Height = 42;
+            toolbar.Height = 76;
             toolbar.Padding = new Padding(6);
-            toolbar.WrapContents = false;
+            toolbar.WrapContents = true;
 
             Button up = new Button { Text = "上一级", Width = 76, Height = 28 };
             up.Click += delegate { NavigateUp(); };
             Button refresh = new Button { Text = "刷新", Width = 66, Height = 28 };
             refresh.Click += delegate { ShowDirectory(_currentRelative); };
-            _location = new TextBox { ReadOnly = true, Width = 340, Height = 26 };
-            _search = new TextBox { Width = 210, Height = 26 };
+            _location = new TextBox { ReadOnly = true, Width = 300, Height = 26 };
+            _search = new TextBox { Width = 180, Height = 26 };
+            _extensionFilter = new ComboBox { Width = 105, Height = 26, DropDownStyle = ComboBoxStyle.DropDownList };
+            _extensionFilter.Items.AddRange(new object[] { "全部类型", ".cs", ".txt", ".md", ".json", ".xml", ".log" });
+            _extensionFilter.SelectedIndex = 0;
             Button search = new Button { Text = "搜索工作区", Width = 100, Height = 28 };
             search.Click += delegate { SearchWorkspace(); };
             Button clear = new Button { Text = "清除搜索", Width = 82, Height = 28 };
-            clear.Click += delegate { _search.Clear(); ShowDirectory(_currentRelative); };
+            clear.Click += delegate { _search.Clear(); _extensionFilter.SelectedIndex = 0; ShowDirectory(_currentRelative); };
+            Button newFolder = new Button { Text = "新建文件夹", Width = 92, Height = 28 };
+            newFolder.Click += delegate { CreateFolder(); };
+            Button rename = new Button { Text = "重命名", Width = 72, Height = 28 };
+            rename.Click += delegate { RenameSelected(); };
+            Button move = new Button { Text = "移动所选文件", Width = 104, Height = 28 };
+            move.Click += delegate { MoveSelectedFiles(); };
+            Button delete = new Button { Text = "删除所选文件", Width = 104, Height = 28 };
+            delete.Click += delegate { DeleteSelectedFiles(); };
+            Button backups = new Button { Text = "备份恢复", Width = 82, Height = 28 };
+            backups.Click += delegate { using (WorkspaceBackupForm dialog = new WorkspaceBackupForm(_root)) dialog.ShowDialog(this); ShowDirectory(_currentRelative); };
             toolbar.Controls.Add(up);
             toolbar.Controls.Add(refresh);
             toolbar.Controls.Add(_location);
             toolbar.Controls.Add(_search);
             toolbar.Controls.Add(search);
+            toolbar.Controls.Add(_extensionFilter);
             toolbar.Controls.Add(clear);
+            toolbar.Controls.Add(newFolder);
+            toolbar.Controls.Add(rename);
+            toolbar.Controls.Add(move);
+            toolbar.Controls.Add(delete);
+            toolbar.Controls.Add(backups);
 
             _items = new ListView();
             _items.Dock = DockStyle.Fill;
             _items.View = View.Details;
             _items.FullRowSelect = true;
             _items.HideSelection = false;
-            _items.MultiSelect = false;
+            _items.MultiSelect = true;
             _items.Columns.Add("名称", 300);
             _items.Columns.Add("类型", 90);
             _items.Columns.Add("大小", 100, HorizontalAlignment.Right);
@@ -126,6 +148,240 @@ namespace LocalHarness.Windows
             ShowDirectory(String.Empty);
         }
 
+        private void CreateFolder()
+        {
+            string name = PromptForText("新建文件夹", "文件夹名称（仅当前目录内）：", String.Empty);
+            if (name == null) return;
+            try
+            {
+                ValidateLeafName(name);
+                string relative = CombineRelative(_currentRelative, name);
+                string target = _policy.Resolve(relative);
+                _policy.RejectReparsePoints(target);
+                if (File.Exists(target) || Directory.Exists(target))
+                    throw new IOException("目标名称已存在。");
+                Directory.CreateDirectory(target);
+                ShowDirectory(_currentRelative);
+                _status.Text = "已创建文件夹：" + relative;
+            }
+            catch (Exception ex) { MessageBox.Show(this, "创建文件夹失败：\r\n" + ex.Message, "操作失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+
+        private void RenameSelected()
+        {
+            List<Entry> selected = GetSelectedEntries();
+            if (selected.Count != 1)
+            {
+                MessageBox.Show(this, "请只选择一个文件或文件夹进行重命名。", "需要选择一项", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            Entry entry = selected[0];
+            string name = PromptForText("重命名", "新名称（不能包含路径分隔符）：", entry.Name);
+            if (name == null || String.Equals(name, entry.Name, StringComparison.Ordinal)) return;
+            try
+            {
+                ValidateLeafName(name);
+                string parent = Parent(entry.RelativePath);
+                string destinationRelative = CombineRelative(parent, name);
+                string source = _policy.Resolve(entry.RelativePath);
+                string destination = _policy.Resolve(destinationRelative);
+                _policy.RejectReparsePoints(source);
+                _policy.RejectReparsePoints(destination);
+                if (File.Exists(destination) || Directory.Exists(destination))
+                    throw new IOException("目标名称已存在。");
+                if (entry.IsDirectory) Directory.Move(source, destination);
+                else File.Move(source, destination);
+                ShowDirectory(_currentRelative);
+                _status.Text = "已重命名：" + entry.RelativePath + " → " + destinationRelative;
+            }
+            catch (Exception ex) { MessageBox.Show(this, "重命名失败：\r\n" + ex.Message, "操作失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+
+        private void MoveSelectedFiles()
+        {
+            List<Entry> selected = GetSelectedEntries();
+            if (selected.Count == 0 || selected.Exists(x => x.IsDirectory))
+            {
+                MessageBox.Show(this, "请选择一个或多个文件；批量移动暂不支持文件夹。", "选择文件", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string destinationFolder = PromptForText("移动文件", "目标文件夹相对路径（留空表示工作区根目录）：", _currentRelative);
+            if (destinationFolder == null) return;
+            try
+            {
+                string destinationDirectory = String.IsNullOrWhiteSpace(destinationFolder)
+                    ? _root : _policy.Resolve(destinationFolder);
+                if (!Directory.Exists(destinationDirectory)) throw new DirectoryNotFoundException("目标文件夹不存在。");
+                _policy.RejectReparsePoints(destinationDirectory);
+                List<string> sources = new List<string>();
+                List<string> targets = new List<string>();
+                StringBuilder preview = new StringBuilder();
+                foreach (Entry entry in selected)
+                {
+                    string source = _policy.Resolve(entry.RelativePath);
+                    _policy.RejectReparsePoints(source);
+                    string targetRelative = CombineRelative(destinationFolder, entry.Name);
+                    string target = _policy.Resolve(targetRelative);
+                    _policy.RejectReparsePoints(target);
+                    if (File.Exists(target) || Directory.Exists(target)) throw new IOException("目标已存在，未移动任何文件：" + targetRelative);
+                    sources.Add(source);
+                    targets.Add(target);
+                    preview.AppendLine(entry.RelativePath + "  →  " + targetRelative);
+                }
+                if (MessageBox.Show(this, "即将移动以下 " + selected.Count + " 个文件：\r\n\r\n" + preview +
+                    "\r\n仅在全部目标可用时开始；失败时会尝试移回已移动文件。继续？",
+                    "批量移动预览", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+
+                int moved = 0;
+                try
+                {
+                    for (int i = 0; i < sources.Count; i++)
+                    {
+                        File.Move(sources[i], targets[i]);
+                        moved++;
+                    }
+                }
+                catch
+                {
+                    for (int i = moved - 1; i >= 0; i--)
+                    {
+                        try { if (File.Exists(targets[i]) && !File.Exists(sources[i])) File.Move(targets[i], sources[i]); } catch { }
+                    }
+                    throw;
+                }
+                ShowDirectory(_currentRelative);
+                _status.Text = "已移动 " + moved + " 个文件。";
+            }
+            catch (Exception ex) { MessageBox.Show(this, "移动失败：\r\n" + ex.Message, "操作失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+
+        private void DeleteSelectedFiles()
+        {
+            List<Entry> selected = GetSelectedEntries();
+            if (selected.Count == 0 || selected.Exists(x => x.IsDirectory))
+            {
+                MessageBox.Show(this, "请选择一个或多个文件；为避免误删，批量删除不包含文件夹。", "选择文件", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            StringBuilder preview = new StringBuilder();
+            foreach (Entry entry in selected) preview.AppendLine("• " + entry.RelativePath);
+            if (MessageBox.Show(this, "以下 " + selected.Count + " 个文件将被移动到 Windows 回收站（不是永久删除）：\r\n\r\n" +
+                preview + "\r\n确认继续？", "批量删除预览", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            int deleted = 0;
+            try
+            {
+                foreach (Entry entry in selected)
+                {
+                    string path = _policy.Resolve(entry.RelativePath);
+                    _policy.RejectReparsePoints(path);
+                    if (!File.Exists(path)) throw new FileNotFoundException("文件已不存在：" + entry.RelativePath);
+                    FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+                    deleted++;
+                }
+                ShowDirectory(_currentRelative);
+                _status.Text = "已将 " + deleted + " 个文件移入回收站。";
+            }
+            catch (Exception ex)
+            {
+                ShowDirectory(_currentRelative);
+                MessageBox.Show(this, "批量删除中断。已移入回收站：" + deleted + " 个文件。\r\n" + ex.Message,
+                    "部分完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private List<Entry> GetSelectedEntries()
+        {
+            List<Entry> result = new List<Entry>();
+            foreach (ListViewItem item in _items.SelectedItems)
+            {
+                Entry entry = item.Tag as Entry;
+                if (entry != null && entry.Name != "..") result.Add(entry);
+            }
+            return result;
+        }
+
+        private static void ValidateLeafName(string name)
+        {
+            if (String.IsNullOrWhiteSpace(name) || name == "." || name == ".." ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 ||
+                name.EndsWith(".", StringComparison.Ordinal) || name.EndsWith(" ", StringComparison.Ordinal))
+                throw new InvalidOperationException("名称无效；请使用单个文件名或文件夹名。");
+        }
+
+        private static string CombineRelative(string parent, string leaf)
+        {
+            return String.IsNullOrEmpty(parent) ? leaf : parent.TrimEnd('/') + "/" + leaf;
+        }
+
+        private static string PromptForText(string title, string prompt, string initial)
+        {
+            using (Form dialog = new Form())
+            {
+                dialog.Text = title;
+                dialog.Width = 520;
+                dialog.Height = 150;
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MinimizeBox = false;
+                dialog.MaximizeBox = false;
+                Label label = new Label { Text = prompt, Dock = DockStyle.Top, Height = 28, Padding = new Padding(8, 7, 0, 0) };
+                TextBox input = new TextBox { Text = initial ?? String.Empty, Dock = DockStyle.Top, Margin = new Padding(8) };
+                FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(6) };
+                Button ok = new Button { Text = "确定", DialogResult = DialogResult.OK, Width = 80 };
+                Button cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Width = 80 };
+                buttons.Controls.Add(ok);
+                buttons.Controls.Add(cancel);
+                dialog.Controls.Add(input);
+                dialog.Controls.Add(label);
+                dialog.Controls.Add(buttons);
+                dialog.AcceptButton = ok;
+                dialog.CancelButton = cancel;
+                return dialog.ShowDialog() == DialogResult.OK ? input.Text.Trim() : null;
+            }
+        }
+
+        private bool MatchesExtensionFilter(string name)
+        {
+            string filter = _extensionFilter.SelectedItem as string;
+            return String.IsNullOrEmpty(filter) || filter == "全部类型" ||
+                String.Equals(Path.GetExtension(name), filter, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void HighlightPreview(Entry entry)
+        {
+            string extension = Path.GetExtension(entry.Name);
+            string text = _preview.Text;
+            if (text.Length > 200000) return;
+            _preview.SuspendLayout();
+            try
+            {
+                _preview.SelectAll();
+                _preview.SelectionColor = _preview.ForeColor;
+                if (extension == ".cs" || extension == ".js" || extension == ".ts" || extension == ".ps1")
+                {
+                    Colorize(@"\b(abstract|as|async|await|bool|break|case|catch|class|const|continue|default|delegate|do|else|enum|event|false|finally|for|foreach|if|in|interface|internal|is|lock|namespace|new|null|object|out|override|private|protected|public|readonly|return|sealed|static|string|struct|switch|this|throw|true|try|using|var|void|while)\b", Color.Blue);
+                }
+                if (extension == ".json" || extension == ".cs" || extension == ".js" || extension == ".ts" || extension == ".ps1")
+                    Colorize(@"&quot;([^&quot;\\]|\\.)*&quot;|'([^'\\]|\\.)*'", Color.Brown);
+                if (extension == ".cs" || extension == ".js" || extension == ".ts" || extension == ".ps1")
+                    Colorize(@"//[^\r\n]*|/\*[\s\S]*?\*/", Color.Green);
+                if (extension == ".xml" || extension == ".xaml" || extension == ".html")
+                    Colorize(@"</?[A-Za-z_:][A-Za-z0-9_.:-]*|[A-Za-z_:][A-Za-z0-9_.:-]*(?=\s*=)", Color.DarkCyan);
+                _preview.Select(0, 0);
+            }
+            finally { _preview.ResumeLayout(); }
+        }
+
+        private void Colorize(string pattern, Color color)
+        {
+            foreach (Match match in Regex.Matches(_preview.Text, pattern))
+            {
+                _preview.Select(match.Index, match.Length);
+                _preview.SelectionColor = color;
+            }
+        }
+
         private void NavigateUp()
         {
             if (String.IsNullOrEmpty(_currentRelative)) return;
@@ -168,7 +424,7 @@ namespace LocalHarness.Windows
                     foreach (string file in Directory.GetFiles(full))
                     {
                         FileInfo info = new FileInfo(file);
-                        if (IsExcluded(info.Name) || IsReparsePoint(file)) continue;
+                        if (IsExcluded(info.Name) || IsReparsePoint(file) || !MatchesExtensionFilter(info.Name)) continue;
                         AddEntry(new Entry
                         {
                             Name = info.Name,
@@ -224,8 +480,9 @@ namespace LocalHarness.Windows
                             inspectedFiles++;
                             FileInfo info = new FileInfo(file);
                             if (IsExcluded(info.Name) || IsReparsePoint(file)) continue;
-                            bool match = info.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
-                            if (!match && IsTextFile(info.Extension) && info.Length <= 512 * 1024 &&
+                            bool extensionMatches = MatchesExtensionFilter(info.Name);
+                            bool match = extensionMatches && info.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                            if (extensionMatches && !match && IsTextFile(info.Extension) && info.Length <= 512 * 1024 &&
                                 contentBytes + info.Length <= MaxSearchContentBytes)
                             {
                                 contentBytes += info.Length;
@@ -309,9 +566,15 @@ namespace LocalHarness.Windows
                     _preview.Text = "文件超过 1 MB 预览上限。\r\n文件：" + entry.RelativePath;
                     return;
                 }
+                string encodingName;
                 using (StreamReader reader = new StreamReader(path, Encoding.UTF8, true))
+                {
                     _preview.Text = reader.ReadToEnd();
-                _status.Text = "预览：" + entry.RelativePath + "（只读）";
+                    encodingName = reader.CurrentEncoding.WebName;
+                }
+                HighlightPreview(entry);
+                _status.Text = "预览：" + entry.RelativePath + "（只读；编码 " + encodingName + "；" +
+                    _preview.Lines.Length + " 行）";
             }
             catch (Exception ex) { _preview.Text = "读取文件失败：" + ex.Message; }
         }
