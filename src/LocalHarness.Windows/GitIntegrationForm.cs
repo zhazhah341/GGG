@@ -186,8 +186,8 @@ namespace LocalHarness.Windows
                 string statusCode = _changedFiles.SelectedItems[0].Text;
                 bool untracked = statusCode.IndexOf("?", StringComparison.Ordinal) >= 0;
                 GitResult result = untracked
-                    ? RunGit("diff", "--no-index", "--no-ext-diff", "--no-color", "--", "/dev/null", path)
-                    : RunGit("diff", "HEAD", "--no-ext-diff", "--no-color", "--", path);
+                    ? RunGit("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", "/dev/null", path)
+                    : RunGit("diff", "HEAD", "--no-ext-diff", "--no-textconv", "--no-color", "--", path);
                 bool expectedDiffExit = untracked && result.ExitCode == 1;
                 if (result.ExitCode != 0 && !expectedDiffExit)
                     _diff.Text = result.Output + result.Error;
@@ -211,6 +211,7 @@ namespace LocalHarness.Windows
         {
             ProcessStartInfo start = new ProcessStartInfo();
             start.FileName = "git.exe";
+            start.EnvironmentVariables["GIT_OPTIONAL_LOCKS"] = "0";
             start.WorkingDirectory = _workspace;
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
@@ -219,6 +220,7 @@ namespace LocalHarness.Windows
             start.StandardOutputEncoding = Encoding.UTF8;
             start.StandardErrorEncoding = Encoding.UTF8;
             StringBuilder commandLine = new StringBuilder();
+            commandLine.Append("--no-pager -c core.fsmonitor=false");
             foreach (string argument in arguments)
             {
                 if (commandLine.Length > 0) commandLine.Append(' ');
