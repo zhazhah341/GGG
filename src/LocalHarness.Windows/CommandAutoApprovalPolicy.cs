@@ -68,36 +68,39 @@ namespace LocalHarness.Windows
                 return denied;
             }
 
-            bool trustedGit = name == "git.exe" && IsTrustedGitPath(executablePath);
-            bool trustedDotnet = name == "dotnet.exe" && IsTrustedDotnetPath(executablePath);
-            if (!trustedGit && !trustedDotnet)
+            // 不限制 Git/.NET 工具的安装目录；只识别允许的工具类型，
+            // 并对工作目录及命令实际指定的工作区目标路径进行边界检查。
+            bool isGit = name == "git.exe";
+            bool isDotnet = name == "dotnet.exe";
+            if (!isGit && !isDotnet)
             {
-                denied.Reason = "可执行文件不在受信任的 Git/.NET 安装目录";
+                denied.Reason = "仅允许 Git/.NET 命令类型；其他可执行文件必须人工审批";
                 return denied;
             }
 
             // L0：只允许固定查询子命令；拒绝解释器、脚本宿主及任意 shell。
-            if (trustedGit)
+            if (isGit)
             {
-                if (IsGitReadOnly(request.Arguments))
+                if (IsGitReadOnly(request.Arguments, working, root))
                     return Allow(CommandRiskLevel.L0, "Git 只读查询子命令白名单");
-                if (IsGitAdd(request.Arguments))
-                    return Allow(CommandRiskLevel.L1, "Git 暂存操作；工作目录位于工作区内");
-                if (IsGitCleanOrRestore(request.Arguments))
-                    return Allow(CommandRiskLevel.L2, "Git 清理或工作区恢复操作；目标范围限定在工作区");
+                if (IsGitAdd(request.Arguments, working, root))
+                    return Allow(CommandRiskLevel.L1, "Git 暂存操作；目标路径位于工作区内");
+                if (IsGitCleanOrRestore(request.Arguments, working, root))
+                    return Allow(CommandRiskLevel.L2, "Git 清理或工作区恢复操作；目标路径位于工作区内");
             }
 
-            if (trustedDotnet)
+            if (isDotnet)
             {
                 IList<string> args = request.Arguments ?? new List<string>();
                 if (args.Count == 1 &&
                     (Eq(args[0], "--info") || Eq(args[0], "--list-sdks") || Eq(args[0], "--list-runtimes")))
                     return Allow(CommandRiskLevel.L0, ".NET 环境信息只读查询");
                 if (args.Count > 0 && (Eq(args[0], "build") || Eq(args[0], "test")) &&
-                    !ContainsRiskyDotnetSwitch(args))
-                    return Allow(CommandRiskLevel.L1, ".NET build/test；仅在工作区内执行（项目构建目标仍可能运行项目代码）");
-                if (args.Count > 0 && Eq(args[0], "clean") && !ContainsRiskyDotnetSwitch(args))
-                    return Allow(CommandRiskLevel.L2, ".NET clean；清理工作区项目构建产物");
+                    !ContainsRiskyDotnetSwitch(args) && AreSafeDotnetTargetPaths(args, working, root))
+                    return Allow(CommandRiskLevel.L1, ".NET build/test；显式项目目标须位于工作区内（项目构建目标仍可能运行项目代码）");
+                if (args.Count > 0 && Eq(args[0], "clean") &&
+                    !ContainsRiskyDotnetSwitch(args) && AreSafeDotnetTargetPaths(args, working, root))
+                    return Allow(CommandRiskLevel.L2, ".NET clean；显式项目目标须位于工作区内");
             }
 
             denied.Reason = "可执行文件、参数模式或风险级别未命中白名单；脚本宿主和未知命令必须人工审批";
@@ -109,7 +112,7 @@ namespace LocalHarness.Windows
             return new CommandAutoApprovalDecision { Level = level, IsEligible = true, Reason = reason };
         }
 
-        private static bool IsGitReadOnly(IList<string> args)
+        private static bool IsGitReadOnly(IList<string> args, string working, string root)
         {
             if (args == null || args.Count == 0) return false;
             string sub = args[0].ToLowerInvariant();
@@ -117,20 +120,20 @@ namespace LocalHarness.Windows
                 return !args.Any(IsGitOptionWithValueThatCouldExecute) &&
                     !args.Any(a => a == "--ext-diff" || a == "--textconv" || a == "--output" || a == "--no-index") &&
                     args.Skip(1).Where(a => !a.StartsWith("-", StringComparison.Ordinal) && a != "--")
-                        .All(IsSafeWorkspacePathArgument);
+                        .All(a => IsSafeWorkspacePathArgument(a, working, root));
             if (sub == "branch")
                 return args.Skip(1).All(a => a == "--show-current" || a == "-v" || a == "-vv" || a == "--list" || a == "--no-color");
             return false;
         }
 
-        private static bool IsGitAdd(IList<string> args)
+        private static bool IsGitAdd(IList<string> args, string working, string root)
         {
             if (args == null || args.Count < 2 || !Eq(args[0], "add")) return false;
             if (args.Any(a => a == "--force" || a == "-f" || a == "--intent-to-add")) return false;
-            return args.Skip(1).All(IsSafeWorkspacePathArgument);
+            return args.Skip(1).All(a => IsSafeWorkspacePathArgument(a, working, root));
         }
 
-        private static bool IsGitCleanOrRestore(IList<string> args)
+        private static bool IsGitCleanOrRestore(IList<string> args, string working, string root)
         {
             if (args == null || args.Count < 2) return false;
             if (Eq(args[0], "clean"))
@@ -143,19 +146,86 @@ namespace LocalHarness.Windows
                 return separator >= 0 && args.Take(separator).Any(a => a == "--worktree") &&
                     !args.Take(separator).Any(a => a == "--staged") &&
                     args.Skip(separator + 1).Count() > 0 &&
-                    args.Skip(separator + 1).All(IsSafeWorkspacePathArgument);
+                    args.Skip(separator + 1).All(a => IsSafeWorkspacePathArgument(a, working, root));
             }
             return false;
         }
 
-        private static bool IsSafeWorkspacePathArgument(string value)
+        private static bool IsSafeWorkspacePathArgument(string value, string working, string root)
         {
-            if (String.IsNullOrWhiteSpace(value)) return false;
-            if (value.StartsWith("-", StringComparison.Ordinal)) return false;
-            if (Path.IsPathRooted(value)) return false;
+            if (String.IsNullOrWhiteSpace(value) || value.StartsWith("-", StringComparison.Ordinal) ||
+                value.StartsWith(":(", StringComparison.Ordinal) || Path.IsPathRooted(value))
+                return false;
+
             string normalized = value.Replace('/', '\\');
-            return !normalized.Split('\\').Any(part => part == "..") &&
-                normalized.IndexOfAny(new[] { '\r', '\n', '\0' }) < 0;
+            if (normalized.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0 ||
+                normalized.Split('\\').Any(part => part == ".."))
+                return false;
+
+            try
+            {
+                string target = Path.GetFullPath(Path.Combine(working, normalized));
+                return IsWithin(target, root) && !HasReparsePointInExistingPath(target, root);
+            }
+            catch { return false; }
+        }
+
+        private static bool AreSafeDotnetTargetPaths(IList<string> args, string working, string root)
+        {
+            for (int i = 1; i < args.Count; i++)
+            {
+                string arg = args[i];
+                if (arg == "--project" || arg == "--solution")
+                {
+                    if (i + 1 >= args.Count || !IsSafeWorkspacePathArgument(args[i + 1], working, root))
+                        return false;
+                    i++;
+                    continue;
+                }
+
+                if (arg.StartsWith("--project=", StringComparison.OrdinalIgnoreCase) ||
+                    arg.StartsWith("--solution=", StringComparison.OrdinalIgnoreCase))
+                {
+                    int equals = arg.IndexOf('=');
+                    if (!IsSafeWorkspacePathArgument(arg.Substring(equals + 1), working, root))
+                        return false;
+                    continue;
+                }
+
+                string extension = Path.GetExtension(arg);
+                if (Eq(extension, ".csproj") || Eq(extension, ".fsproj") || Eq(extension, ".vbproj") ||
+                    Eq(extension, ".sln") || Eq(extension, ".slnx") || Eq(extension, ".dll"))
+                {
+                    if (!IsSafeWorkspacePathArgument(arg, working, root))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool HasReparsePointInExistingPath(string path, string root)
+        {
+            try
+            {
+                string current = Path.GetFullPath(path);
+                while (IsWithin(current, root))
+                {
+                    if (File.Exists(current) || Directory.Exists(current))
+                    {
+                        if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                            return true;
+                    }
+
+                    if (String.Equals(current.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                        root, StringComparison.OrdinalIgnoreCase))
+                        return false;
+
+                    current = Path.GetDirectoryName(current);
+                    if (String.IsNullOrWhiteSpace(current)) return true;
+                }
+            }
+            catch { return true; }
+            return true;
         }
 
         private static bool ContainsRiskyDotnetSwitch(IList<string> args)
@@ -181,36 +251,6 @@ namespace LocalHarness.Windows
         {
             try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
             catch { return true; }
-        }
-
-        private static bool IsTrustedGitPath(string path)
-        {
-            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            return IsUnderInstall(path, Path.Combine(pf, "Git", "cmd")) ||
-                IsUnderInstall(path, Path.Combine(pf, "Git", "bin")) ||
-                IsUnderInstall(path, Path.Combine(pf86, "Git", "cmd")) ||
-                IsUnderInstall(path, Path.Combine(pf86, "Git", "bin"));
-        }
-
-        private static bool IsTrustedDotnetPath(string path)
-        {
-            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            return IsUnderInstall(path, Path.Combine(pf, "dotnet")) ||
-                IsUnderInstall(path, Path.Combine(pf86, "dotnet"));
-        }
-
-        private static bool IsUnderInstall(string path, string directory)
-        {
-            if (String.IsNullOrWhiteSpace(directory)) return false;
-            try
-            {
-                string root = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                string full = Path.GetFullPath(path);
-                return full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-            }
-            catch { return false; }
         }
 
         private static bool IsWithin(string path, string root)
