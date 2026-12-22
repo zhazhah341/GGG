@@ -2,7 +2,7 @@ name: LocalHarness Build
 
 on:
   push:
-    branches: [ main, "整理源码/**" ]
+    branches: [ main, "整理源码/**", "feature/**" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
