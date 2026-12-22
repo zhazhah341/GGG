@@ -175,7 +175,7 @@ namespace LocalHarness.Browser
                 " var text = " + encoded + ";" +
                 " function visible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var s=window.getComputedStyle(p);if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
                 " function enabled(el){return !el.disabled&&el.getAttribute('aria-disabled')!=='true'&&el.getAttribute('data-disabled')!=='true';}" +
-                " function norm(s){return String(s||'').replace(/\\r\\n?/g,'\\n').replace(/[\\u200B-\\u200D\\uFEFF]/g,'').replace(/\\u00a0/g,' ').trim();}" +
+                " function norm(s){return String(s||'').replace(/\\r\\n?/g,'\\n').replace(/[\\u200B-\\u200D\\uFEFF]/g,'').replace(/\\u00a0/g,' ').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n+/g,'\\n').trim();}" +
                 " function editorText(el){return el.tagName==='TEXTAREA'||el.tagName==='INPUT'?el.value:(el.innerText||el.textContent||'');}" +
                 " var selectors=['[data-testid=\"prompt-textarea\"]','#prompt-textarea','main [contenteditable=\"true\"]','main textarea','main [role=\"textbox\"]','[contenteditable=\"true\"]','textarea'];" +
                 " var editor=null, editorSelector='';" +
