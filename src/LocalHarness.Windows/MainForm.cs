@@ -381,7 +381,7 @@ namespace LocalHarness.Windows
                 try
                 {
                     Directory.CreateDirectory(selected);
-                    string probe = Path.Combine(selected, ".localharness-log-write-test.tmp");
+                    string probe = Path.Combine(selected, ".localharness-log-write-test-" + Guid.NewGuid().ToString("N") + ".tmp");
                     File.WriteAllText(probe, "write test", new UTF8Encoding(false));
                     File.Delete(probe);
 
