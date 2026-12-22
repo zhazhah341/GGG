@@ -29,6 +29,8 @@ namespace LocalHarness.Windows
         private readonly Label _status;
         private string _workspace;
         private readonly string _workspaceSettingsFile;
+        private readonly string _autoApproveSettingsFile;
+        private readonly CheckBox _autoApproveReadOnlyCheckBox;
         private readonly Button _workspaceButton;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
@@ -65,6 +67,7 @@ namespace LocalHarness.Windows
             string appDataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalHarness");
             Directory.CreateDirectory(appDataDirectory);
             _workspaceSettingsFile = Path.Combine(appDataDirectory, "workspace.path");
+            _autoApproveSettingsFile = Path.Combine(appDataDirectory, "auto-approve-readonly.enabled");
             _workspace = LoadWorkspacePath(_workspaceSettingsFile);
             if (String.IsNullOrWhiteSpace(_workspace))
                 _workspace = Path.Combine(appDataDirectory, "Workspace");
@@ -95,9 +98,21 @@ namespace LocalHarness.Windows
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
             _taskInput = new TextBox();
             _taskInput.Multiline = true;
+            _taskInput.AcceptsReturn = true;
             _taskInput.ScrollBars = ScrollBars.Vertical;
+            _taskInput.KeyDown += TaskInput_KeyDown;
             _taskInput.Dock = DockStyle.Fill;
             _taskInput.MaxLength = 50000;
+            _autoApproveReadOnlyCheckBox = new CheckBox();
+            _autoApproveReadOnlyCheckBox.Text = "自动审批（受限只读）";
+            _autoApproveReadOnlyCheckBox.AutoSize = true;
+            _autoApproveReadOnlyCheckBox.Margin = new Padding(8, 8, 4, 3);
+            _autoApproveReadOnlyCheckBox.Checked = LoadAutoApproveSetting(_autoApproveSettingsFile);
+            _autoApproveReadOnlyCheckBox.CheckedChanged += AutoApproveReadOnly_CheckedChanged;
+            ToolTip autoApproveTip = new ToolTip();
+            autoApproveTip.SetToolTip(_autoApproveReadOnlyCheckBox,
+                "默认关闭。开启后仅自动批准 System32 中的指定只读查询程序和受限参数；其他命令仍需逐条人工审批。");
+            bar.Controls.Add(_autoApproveReadOnlyCheckBox);
             _sendTaskButton = MakeButton("发送任务并等待回复", SendTask);
             _sendTaskButton.Width = 175;
             _sendTaskButton.Enabled = false;
@@ -868,6 +883,96 @@ namespace LocalHarness.Windows
             return content;
         }
 
+        private static bool LoadAutoApproveSetting(string settingsFile)
+        {
+            try
+            {
+                return File.Exists(settingsFile) &&
+                    String.Equals(File.ReadAllText(settingsFile, Encoding.UTF8).Trim(),
+                        "true", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        private void AutoApproveReadOnly_CheckedChanged(object sender, EventArgs e)
+        {
+            try
+            {
+                File.WriteAllText(_autoApproveSettingsFile,
+                    _autoApproveReadOnlyCheckBox.Checked ? "true" : "false",
+                    new UTF8Encoding(false));
+                Log(_autoApproveReadOnlyCheckBox.Checked
+                    ? "已启用受限只读自动审批；非白名单命令仍需人工审批。"
+                    : "已关闭自动审批；所有本机命令均需人工审批。");
+            }
+            catch (Exception ex)
+            {
+                Log("保存自动审批设置失败：" + ex.Message);
+                MessageBox.Show(this, "无法保存自动审批设置，已关闭该选项。\r\n" + ex.Message,
+                    "设置保存失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (_autoApproveReadOnlyCheckBox.Checked)
+                    _autoApproveReadOnlyCheckBox.Checked = false;
+            }
+        }
+
+        private void TaskInput_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter || e.Shift) return;
+            e.SuppressKeyPress = true;
+            e.Handled = true;
+            if (_sendTaskButton.Enabled && _taskCts == null)
+                SendTask(sender, EventArgs.Empty);
+        }
+
+        private bool CanAutoApproveReadOnlyCommand(CommandRequest request)
+        {
+            if (request == null || !_autoApproveReadOnlyCheckBox.Checked)
+                return false;
+
+            // 仅接受 System32 中的系统程序完整路径，避免 PATH/当前目录中的同名程序被自动批准。
+            if (String.IsNullOrWhiteSpace(request.Executable) || !Path.IsPathRooted(request.Executable))
+                return false;
+
+            string systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            string expectedPath;
+            string actualPath;
+            try
+            {
+                expectedPath = Path.GetFullPath(Path.Combine(systemDirectory,
+                    Path.GetFileName(request.Executable)));
+                actualPath = Path.GetFullPath(request.Executable);
+            }
+            catch { return false; }
+
+            if (!String.Equals(actualPath, expectedPath, StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(actualPath))
+                return false;
+
+            string name = Path.GetFileName(actualPath).ToLowerInvariant();
+            switch (name)
+            {
+                case "whoami.exe":
+                case "hostname.exe":
+                case "ipconfig.exe":
+                case "systeminfo.exe":
+                case "tasklist.exe":
+                case "driverquery.exe":
+                    return request.Arguments.Count == 0;
+                case "where.exe":
+                    if (request.Arguments.Count < 1 || request.Arguments.Count > 8)
+                        return false;
+                    foreach (string argument in request.Arguments)
+                    {
+                        if (String.IsNullOrEmpty(argument) ||
+                            !Regex.IsMatch(argument, @"^[A-Za-z0-9_.?*-]+$"))
+                            return false;
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private IList<CommandRequest> ParseCommandRequests(string reply)
         {
             bool hasCommandMarker = !String.IsNullOrEmpty(reply) &&
@@ -992,50 +1097,62 @@ namespace LocalHarness.Windows
 
                     CommandExecutionResult commandResult = null;
                     string approvalStatus;
-                    using (CommandApprovalForm approval = new CommandApprovalForm(request))
+                    if (CanAutoApproveReadOnlyCommand(request))
                     {
-                        if (approval.ShowDialog(this) != DialogResult.OK)
+                        approvalStatus = "自动批准（受限只读白名单）";
+                        Log("命令符合受限只读白名单，已自动批准：" + request.Id + " | " + request.Executable);
+                    }
+                    else
+                    {
+                        using (CommandApprovalForm approval = new CommandApprovalForm(request))
                         {
-                            approvalStatus = "用户拒绝";
-                            Log("用户拒绝命令申请：" + request.Id + " | " + request.Executable);
-                        }
-                        else
-                        {
-                            approvalStatus = "用户批准";
-                            Log("用户批准命令：" + request.Id + " | " + request.Executable);
-                            commandResult = await new CommandExecutor().ExecuteAsync(
-                                request, cts.Token,
-                                delegate(CommandOutputLine line)
-                                {
-                                    Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
-                                });
-
-                            Log("命令执行结束：" + request.Id +
-                                "，退出代码=" + commandResult.ExitCode +
-                                "，耗时=" + commandResult.Duration.TotalSeconds.ToString("0.0") + " 秒" +
-                                "，超时=" + commandResult.TimedOut +
-                                "，取消=" + commandResult.WasCancelled);
-                            if (commandResult.WasCancelled)
+                            if (approval.ShowDialog(this) != DialogResult.OK)
                             {
-                                _status.Text = "状态：命令已取消";
-                                return;
-                            }
-                            if (commandResult.TimedOut)
-                            {
-                                MessageBox.Show(this, "命令执行超时，进程已尝试终止。\r\n命令：" +
-                                    request.Executable + "\r\n退出代码：" + commandResult.ExitCode,
-                                    "命令超时", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            }
-                            else if (commandResult.ExitCode != 0)
-                            {
-                                MessageBox.Show(this, "命令执行失败。详细 stdout / stderr 已记录在日志窗口。\r\n退出代码：" +
-                                    commandResult.ExitCode, "命令执行失败",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                approvalStatus = "用户拒绝";
+                                Log("用户拒绝命令申请：" + request.Id + " | " + request.Executable);
                             }
                             else
                             {
-                                Log("命令执行成功：" + request.Id);
+                                approvalStatus = "用户批准";
+                                Log("用户批准命令：" + request.Id + " | " + request.Executable);
                             }
+                        }
+                    }
+
+                    if (approvalStatus != "用户拒绝")
+                    {
+                        commandResult = await new CommandExecutor().ExecuteAsync(
+                            request, cts.Token,
+                            delegate(CommandOutputLine line)
+                            {
+                                Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
+                            });
+
+                        Log("命令执行结束：" + request.Id +
+                            "，退出代码=" + commandResult.ExitCode +
+                            "，耗时=" + commandResult.Duration.TotalSeconds.ToString("0.0") + " 秒" +
+                            "，超时=" + commandResult.TimedOut +
+                            "，取消=" + commandResult.WasCancelled);
+                        if (commandResult.WasCancelled)
+                        {
+                            _status.Text = "状态：命令已取消";
+                            return;
+                        }
+                        if (commandResult.TimedOut)
+                        {
+                            MessageBox.Show(this, "命令执行超时，进程已尝试终止。\r\n命令：" +
+                                request.Executable + "\r\n退出代码：" + commandResult.ExitCode,
+                                "命令超时", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                        else if (commandResult.ExitCode != 0)
+                        {
+                            MessageBox.Show(this, "命令执行失败。详细 stdout / stderr 已记录在日志窗口。\r\n退出代码：" +
+                                commandResult.ExitCode, "命令执行失败",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                        else
+                        {
+                            Log("命令执行成功：" + request.Id);
                         }
                     }
 
