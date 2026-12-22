@@ -146,6 +146,8 @@ namespace LocalHarness.Windows
             public string Right;
             public bool IsDelete;
             public bool IsInsert;
+            public int LeftNumber;
+            public int RightNumber;
         }
 
         private static Control CreateComparePane(string title, string value, string otherValue, bool isLeft)
@@ -193,7 +195,9 @@ namespace LocalHarness.Windows
                         Left = hasLeft ? left[i] : String.Empty,
                         Right = hasRight ? right[i] : String.Empty,
                         IsDelete = hasLeft,
-                        IsInsert = hasRight
+                        IsInsert = hasRight,
+                        LeftNumber = hasLeft ? i + 1 : 0,
+                        RightNumber = hasRight ? i + 1 : 0
                     });
                 }
                 return fallback;
@@ -212,17 +216,17 @@ namespace LocalHarness.Windows
             {
                 if (x < n && y < m && String.Equals(left[x], right[y], StringComparison.Ordinal))
                 {
-                    rows.Add(new DiffRow { Left = left[x], Right = right[y] });
+                    rows.Add(new DiffRow { Left = left[x], Right = right[y], LeftNumber = x + 1, RightNumber = y + 1 });
                     x++; y++;
                 }
                 else if (x < n && (y >= m || lcs[x + 1, y] >= lcs[x, y + 1]))
                 {
-                    rows.Add(new DiffRow { Left = left[x], Right = String.Empty, IsDelete = true });
+                    rows.Add(new DiffRow { Left = left[x], Right = String.Empty, IsDelete = true, LeftNumber = x + 1 });
                     x++;
                 }
                 else
                 {
-                    rows.Add(new DiffRow { Left = String.Empty, Right = right[y], IsInsert = true });
+                    rows.Add(new DiffRow { Left = String.Empty, Right = right[y], IsInsert = true, RightNumber = y + 1 });
                     y++;
                 }
             }
@@ -243,9 +247,11 @@ namespace LocalHarness.Windows
                 foreach (DiffRow row in rows)
                 {
                     string line = isLeft ? row.Left : row.Right;
+                    int lineNumber = isLeft ? row.LeftNumber : row.RightNumber;
                     bool changed = isLeft ? row.IsDelete : row.IsInsert;
-                    int start = box.TextLength;
-                    box.AppendText(line + Environment.NewLine);
+                    string prefix = lineNumber > 0 ? lineNumber.ToString().PadLeft(5) + " | " : "      | ";
+                    int start = box.TextLength + prefix.Length;
+                    box.AppendText(prefix + line + Environment.NewLine);
                     if (changed)
                     {
                         box.Select(start, Math.Max(1, line.Length));
