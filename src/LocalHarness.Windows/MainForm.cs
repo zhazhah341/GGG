@@ -874,6 +874,7 @@ namespace LocalHarness.Windows
                 foreach (CommandRequest request in firstRequests) pendingCommands.Enqueue(request);
                 const int MaxCommandFeedbackSteps = 20;
                 int feedbackSteps = 0;
+                bool feedbackLimitReached = false;
 
                 while (pendingCommands.Count > 0)
                 {
@@ -882,6 +883,7 @@ namespace LocalHarness.Windows
                     {
                         Log("命令反馈循环达到安全上限 " + MaxCommandFeedbackSteps + "，已停止继续申请；请检查当前任务状态。");
                         _status.Text = "状态：命令反馈达到上限，已停止";
+                        feedbackLimitReached = true;
                         break;
                     }
 
@@ -960,6 +962,8 @@ namespace LocalHarness.Windows
                         " 条后续命令申请；待处理=" + pendingCommands.Count + "。");
                 }
 
+                if (feedbackLimitReached)
+                    return;
                 if (pendingCommands.Count == 0)
                     Log("本轮命令反馈闭环结束。");
 
@@ -1169,6 +1173,10 @@ namespace LocalHarness.Windows
             {
                 string info = match.Groups["info"].Value.Trim();
                 string content = match.Groups["content"].Value;
+                // 命令申请块即使被 Markdown 代码围栏包裹，也不能作为普通代码片段保存。
+                if (content.IndexOf("<<<LOCALHARNESS_COMMAND", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    content.IndexOf("<<<END_LOCALHARNESS_COMMAND", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
                 string relative = null;
                 Match pm = Regex.Match(info, @"(?:^|\s)(?:path|file|filename)=(?:""(?<p>[^""]+)""|'(?<p>[^']+)'|(?<p>[^\s]+))", RegexOptions.IgnoreCase);
                 if (pm.Success) relative = pm.Groups["p"].Value.Trim();
