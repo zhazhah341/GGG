@@ -430,7 +430,7 @@ namespace LocalHarness.Windows
 
         private static string QuoteProcessArgument(string value)
         {
-            return "\\"" + (value ?? String.Empty).Replace("\\"", "\\\\\\"") + "\\"";
+            return "\"" + (value ?? String.Empty).Replace("\"", "\\\"") + "\"";
         }
 
         private async void CheckEdge(object sender, EventArgs e)
