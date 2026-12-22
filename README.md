@@ -59,6 +59,15 @@ The desktop toolbar provides **一键启动 Edge** and **设置浏览器目录**
 
 The dedicated profile keeps this automation session separate from the user's normal Edge profile. The app does not copy cookies or credentials from another browser profile.
 
+## Application logs
+
+- Open **设置日志目录** to choose where the application writes its text logs.
+- Default directory: `%LOCALAPPDATA%\\LocalHarness\\Logs`.
+- Logs are appended to a daily file named `LocalHarness-yyyyMMdd.log` using UTF-8 without a BOM.
+- The selected directory is saved in `%LOCALAPPDATA%\\LocalHarness\\log-directory.path` and remains in effect after restarting the app.
+- Changing the directory does not move or delete existing log files. **清空日志** clears only the on-screen log view; it does not delete the disk log.
+- If disk logging fails, the app keeps displaying messages in the on-screen log and reports the write failure there.
+
 ## Command history
 
 - Open **命令历史** from the main toolbar to review command requests handled during the current application session.
