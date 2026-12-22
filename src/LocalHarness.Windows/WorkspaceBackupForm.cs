@@ -17,7 +17,6 @@ namespace LocalHarness.Windows
             public string Batch;
             public long Length;
             public DateTime Modified;
-            public string Sha256;
         }
 
         private readonly string _root;
@@ -117,8 +116,7 @@ namespace LocalHarness.Windows
                             OriginalRelativePath = original,
                             Batch = relativeToBackup.Substring(0, slash),
                             Length = info.Length,
-                            Modified = info.LastWriteTime,
-                            Sha256 = info.Length <= 2 * 1024 * 1024 ? ComputeSha256(file) : null
+                            Modified = info.LastWriteTime
                         };
                         ListViewItem item = new ListViewItem(entry.Batch);
                         item.SubItems.Add(entry.OriginalRelativePath);
@@ -156,9 +154,6 @@ namespace LocalHarness.Windows
                 if (!File.Exists(backup)) throw new FileNotFoundException("备份文件不存在。");
                 if (new FileInfo(backup).Length > 2 * 1024 * 1024)
                     throw new InvalidOperationException("备份文件超过 2 MB 恢复上限。");
-                if (String.IsNullOrEmpty(entry.Sha256) ||
-                    !String.Equals(ComputeSha256(backup), entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("备份内容与列表读取时的校验值不一致；文件可能已损坏或被替换，请刷新列表后重试。");
             }
             catch (Exception ex)
             {
@@ -201,8 +196,10 @@ namespace LocalHarness.Windows
                 }
 
                 temp = Path.Combine(directory, ".lh-restore-" + Guid.NewGuid().ToString("N") + ".tmp");
+                string backupHash = ComputeSha256(backup);
                 File.Copy(backup, temp, false);
-                if (!String.Equals(ComputeSha256(temp), entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                if (new FileInfo(temp).Length != entry.Length ||
+                    !String.Equals(ComputeSha256(temp), backupHash, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("临时恢复文件校验失败，已停止覆盖目标文件。");
                 _policy.RejectReparsePoints(target);
                 if (File.Exists(target)) File.Replace(temp, target, null);
