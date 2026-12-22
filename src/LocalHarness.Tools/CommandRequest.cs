@@ -87,10 +87,12 @@ namespace LocalHarness.Tools
                 request.Reason = GetRequired(values, "reason");
 
                 string timeoutValue;
+                int parsedTimeout;
                 if (!values.TryGetValue("timeout_seconds", out timeoutValue) ||
-                    !Int32.TryParse(timeoutValue, out request.TimeoutSeconds) ||
-                    request.TimeoutSeconds < 1 || request.TimeoutSeconds > 600)
+                    !Int32.TryParse(timeoutValue, out parsedTimeout) ||
+                    parsedTimeout < 1 || parsedTimeout > 600)
                     throw new FormatException("COMMAND_TIMEOUT_MUST_BE_1_TO_600_SECONDS");
+                request.TimeoutSeconds = parsedTimeout;
 
                 string argumentsText;
                 if (values.TryGetValue("arguments", out argumentsText) &&
