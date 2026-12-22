@@ -91,8 +91,6 @@ namespace LocalHarness.Windows
             SplitContainer split = new SplitContainer();
             split.Dock = DockStyle.Fill;
             split.Orientation = Orientation.Vertical;
-            split.Panel1MinSize = 250;
-            split.Panel2MinSize = 250;
             split.Panel1.Controls.Add(_items);
             split.Panel2.Controls.Add(_preview);
             Shown += delegate
@@ -103,8 +101,13 @@ namespace LocalHarness.Windows
                     {
                         int desired = split.Width * 2 / 5;
                         if (split.Width > 520)
+                        {
+                            split.SplitterDistance = Math.Max(250, Math.Min(desired, split.Width - 250));
+                            split.Panel1MinSize = 250;
+                            split.Panel2MinSize = 250;
                             split.SplitterDistance = Math.Max(split.Panel1MinSize,
                                 Math.Min(desired, split.Width - split.Panel2MinSize));
+                        }
                     }));
                 }
                 catch { }
