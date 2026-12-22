@@ -33,7 +33,6 @@ namespace LocalHarness.Windows
         private string _workspace;
         private readonly string _workspaceSettingsFile;
         private readonly CheckBox _sessionAutoApproveCheckBox;
-        private readonly Button _workspaceButton;
         private readonly Label _workspaceLabel;
         private readonly Button _edgeButton;
         private readonly string _edgeProfileSettingsFile;
@@ -87,9 +86,6 @@ namespace LocalHarness.Windows
             bar.Height = 82;
             bar.Padding = new Padding(8, 7, 8, 4);
             bar.WrapContents = true;
-            _workspaceButton = MakeButton("设置工作区", SetWorkspace);
-            _workspaceButton.Width = 110;
-            bar.Controls.Add(_workspaceButton);
             _workspaceLabel = new Label();
             _workspaceLabel.AutoSize = false;
             _workspaceLabel.AutoEllipsis = true;
@@ -103,11 +99,10 @@ namespace LocalHarness.Windows
             bar.Controls.Add(MakeButton("打开工作区", OpenWorkspace));
             bar.Controls.Add(MakeButton("文件管理", OpenWorkspaceExplorer));
             bar.Controls.Add(MakeButton("Git 状态", OpenGitIntegration));
+            bar.Controls.Add(MakeButton("设置", OpenSettings));
             bar.Controls.Add(MakeButton("一键启动 Edge", LaunchEdge));
-            bar.Controls.Add(MakeButton("设置浏览器目录", SetEdgeProfileDirectory));
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
-            bar.Controls.Add(MakeButton("设置日志目录", SetLogDirectory));
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
             bar.Controls.Add(MakeButton("命令历史", OpenCommandHistory));
             _taskInput = new TextBox();
@@ -349,6 +344,15 @@ namespace LocalHarness.Windows
                 Log("打开 Git 集成窗口失败：" + ex.Message);
                 MessageBox.Show(this, "无法打开 Git 集成窗口：\r\n" + ex.Message, "操作失败",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void OpenSettings(object sender, EventArgs e)
+        {
+            using (SettingsForm dialog = new SettingsForm(
+                SetWorkspace, SetEdgeProfileDirectory, SetLogDirectory))
+            {
+                dialog.ShowDialog(this);
             }
         }
 
