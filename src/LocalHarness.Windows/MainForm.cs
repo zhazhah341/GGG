@@ -836,7 +836,7 @@ namespace LocalHarness.Windows
             try
             {
                 Log("开始执行单条任务（用户已确认发送）。");
-                string submittedTask = BuildTaskPrompt(task);
+                string submittedTask = CommandSystemPrompt.BuildTaskPrompt(task);
                 string reply = await page.SendAndWaitForReplyAsync(
                     submittedTask, TimeSpan.FromMinutes(5), cts.Token);
                 if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
