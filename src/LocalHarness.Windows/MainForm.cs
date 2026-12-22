@@ -57,7 +57,7 @@ namespace LocalHarness.Windows
 
         public MainForm()
         {
-            Text = "Local Harness";
+            Text = "Local Harness v" + typeof(MainForm).Assembly.GetName().Version.ToString(3);
             Width = 1100;
             Height = 760;
             MinimumSize = new System.Drawing.Size(820, 560);
@@ -190,7 +190,7 @@ namespace LocalHarness.Windows
             Load += MainForm_Load;
 
 
-            Log("Local Harness 已启动。");
+            Log("Local Harness v" + typeof(MainForm).Assembly.GetName().Version.ToString(3) + " 已启动。");
             Log("Workspace: " + _workspace);
             Log("当前功能：连接 Edge ChatGPT、发送任务、等待回复、保存结果、预览并确认本地文件变更。");
         }
