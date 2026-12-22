@@ -8,6 +8,10 @@ namespace LocalHarness.Windows
 {
     public sealed class CommandApprovalForm : Form
     {
+        private readonly CheckBox _enableSessionAutoApprove;
+
+        public bool EnableSessionAutoApprove { get { return _enableSessionAutoApprove.Checked; } }
+
         public CommandApprovalForm(CommandRequest request)
         {
             if (request == null) throw new ArgumentNullException("request");
@@ -21,12 +25,13 @@ namespace LocalHarness.Windows
             layout.Dock = DockStyle.Fill;
             layout.Padding = new Padding(12);
             layout.ColumnCount = 1;
-            layout.RowCount = 5;
+            layout.RowCount = 6;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
 
             Label warning = new Label();
@@ -80,6 +85,13 @@ namespace LocalHarness.Windows
             note.ForeColor = Color.DarkOrange;
             layout.Controls.Add(note, 0, 3);
 
+            _enableSessionAutoApprove = new CheckBox();
+            _enableSessionAutoApprove.Text = "批准此命令后，启用本次程序会话的标准权限自动审批（包括写入、修改、删除）";
+            _enableSessionAutoApprove.Dock = DockStyle.Fill;
+            _enableSessionAutoApprove.AutoSize = true;
+            _enableSessionAutoApprove.ForeColor = Color.DarkRed;
+            layout.Controls.Add(_enableSessionAutoApprove, 0, 4);
+
             FlowLayoutPanel buttons = new FlowLayoutPanel();
             buttons.Dock = DockStyle.Fill;
             buttons.FlowDirection = FlowDirection.RightToLeft;
@@ -94,7 +106,7 @@ namespace LocalHarness.Windows
             approve.DialogResult = DialogResult.OK;
             buttons.Controls.Add(deny);
             buttons.Controls.Add(approve);
-            layout.Controls.Add(buttons, 0, 4);
+            layout.Controls.Add(buttons, 0, 5);
 
             Controls.Add(layout);
             AcceptButton = approve;
