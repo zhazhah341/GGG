@@ -52,9 +52,9 @@ Only text files with approved extensions are accepted. Paths are resolved inside
 
 The desktop toolbar provides **一键启动 Edge** and **设置浏览器目录**.
 
-- Browser executable: `C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe`
-- Default dedicated user-data directory: `%LOCALAPPDATA%\\LocalHarness\\ChromeProfile` (for the default Windows account path, `C:\\Users\\asc\\AppData\\Local\\LocalHarness\\ChromeProfile`).
-- A custom user-data directory can be selected and is saved in `%LOCALAPPDATA%\\LocalHarness\\edge-profile.path`.
+- Browser executable: `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
+- Default dedicated user-data directory: `%LOCALAPPDATA%\LocalHarness\ChromeProfile` (for the default Windows account path, `C:\Users\asc\AppData\Local\LocalHarness\ChromeProfile`).
+- A custom user-data directory can be selected and is saved in `%LOCALAPPDATA%\LocalHarness\edge-profile.path`.
 - Startup opens ChatGPT and enables the CDP endpoint on `127.0.0.1:9222`. Sign in normally in the opened browser profile.
 
 The dedicated profile keeps this automation session separate from the user's normal Edge profile. The app does not copy cookies or credentials from another browser profile.
