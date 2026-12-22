@@ -10,7 +10,8 @@ namespace LocalHarness.Windows
         None = 0,
         L0 = 1,
         L1 = 2,
-        L2 = 3
+        L2 = 3,
+        L3 = 4
     }
 
     internal sealed class CommandAutoApprovalDecision
@@ -38,21 +39,18 @@ namespace LocalHarness.Windows
 
             string root;
             string working;
+            string profileRoot;
             try
             {
                 root = Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 working = Path.GetFullPath(request.WorkingDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                profileRoot = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             }
             catch { return denied; }
 
-            if (!IsWithin(working, root) || HasReparsePointBetween(working, root))
-            {
-                denied.Reason = "工作目录不在真实工作区路径内";
-                return denied;
-            }
-
             // 按可执行文件名识别命令类型，不对工具的安装位置、绝对路径或目录做白名单判断。
-            // 自动审批边界由下方的命令参数模式、工作目录和目标路径检查决定。
+            // L3 仅扩展到当前用户配置文件中的普通目录，不覆盖系统目录或其他用户目录。
             string executable = request.Executable.Trim();
             string name;
             try { name = Path.GetFileName(executable).ToLowerInvariant(); }
@@ -63,8 +61,6 @@ namespace LocalHarness.Windows
                 return denied;
             }
 
-            // 不限制 Git/.NET 工具的安装目录；只识别允许的工具类型，
-            // 并对工作目录及命令实际指定的工作区目标路径进行边界检查。
             bool isGit = name == "git.exe";
             bool isDotnet = name == "dotnet.exe";
             if (!isGit && !isDotnet)
@@ -73,6 +69,38 @@ namespace LocalHarness.Windows
                 return denied;
             }
 
+            bool workspaceScope = IsWithin(working, root) && !HasReparsePointBetween(working, root);
+            bool userScope = !workspaceScope &&
+                IsWithin(working, profileRoot) &&
+                !IsProtectedUserProfilePath(working, profileRoot) &&
+                !HasReparsePointBetween(working, profileRoot);
+
+            if (!workspaceScope && !userScope)
+            {
+                denied.Reason = "工作目录既不在真实工作区内，也不在允许的当前用户普通目录内";
+                return denied;
+            }
+
+            if (userScope)
+            {
+                IList<string> globalArgs = request.Arguments ?? new List<string>();
+                if (isGit && IsGitReadOnly(globalArgs, working, profileRoot) &&
+                    AreSafeGitReadOnlyPathsInUserProfile(globalArgs, working, profileRoot))
+                    return Allow(CommandRiskLevel.L3, "L3：当前用户普通目录内的 Git 只读查询；排除敏感目录和重解析点");
+                if (isGit && IsGitAdd(globalArgs, working, profileRoot) &&
+                    AreSafeGitAddPathsInUserProfile(globalArgs, working, profileRoot))
+                    return Allow(CommandRiskLevel.L3, "L3：当前用户普通目录内的 Git 暂存操作；目标路径受用户目录边界约束");
+                if (isDotnet && globalArgs.Count > 0 &&
+                    (Eq(globalArgs[0], "build") || Eq(globalArgs[0], "test")) &&
+                    !ContainsRiskyDotnetSwitch(globalArgs) &&
+                    AreSafeDotnetTargetsInUserProfile(globalArgs, working, profileRoot))
+                    return Allow(CommandRiskLevel.L3, "L3：当前用户普通目录内的 .NET build/test；项目自定义目标仍可能执行代码");
+
+                denied.Reason = "当前用户目录外扩规则仅允许受限 Git 查询/暂存和 .NET build/test；其他操作仍需人工审批";
+                return denied;
+            }
+
+            // 工作区内仍按原 L0/L1/L2 规则判定；L3 不扩大工作区内的高风险操作。
             // L0：只允许固定查询子命令；拒绝解释器、脚本宿主及任意 shell。
             if (isGit)
             {
@@ -144,6 +172,99 @@ namespace LocalHarness.Windows
                     args.Skip(separator + 1).All(a => IsSafeWorkspacePathArgument(a, working, root));
             }
             return false;
+        }
+
+        private static bool AreSafeGitReadOnlyPathsInUserProfile(IList<string> args, string working, string profileRoot)
+        {
+            return args.Skip(1)
+                .Where(a => !a.StartsWith("-", StringComparison.Ordinal) && a != "--")
+                .All(a => IsSafeUserProfilePathArgument(a, working, profileRoot));
+        }
+
+        private static bool AreSafeGitAddPathsInUserProfile(IList<string> args, string working, string profileRoot)
+        {
+            return args.Skip(1).All(a => IsSafeUserProfilePathArgument(a, working, profileRoot));
+        }
+
+        private static bool AreSafeDotnetTargetsInUserProfile(IList<string> args, string working, string profileRoot)
+        {
+            if (!AreSafeDotnetTargetPaths(args, working, profileRoot)) return false;
+            for (int i = 1; i < args.Count; i++)
+            {
+                string arg = args[i];
+                string target = null;
+                if (arg == "--project" || arg == "--solution")
+                {
+                    if (i + 1 >= args.Count) return false;
+                    target = args[++i];
+                }
+                else if (arg.StartsWith("--project=", StringComparison.OrdinalIgnoreCase) ||
+                         arg.StartsWith("--solution=", StringComparison.OrdinalIgnoreCase))
+                {
+                    target = arg.Substring(arg.IndexOf('=') + 1);
+                }
+                else
+                {
+                    string extension = Path.GetExtension(arg);
+                    bool projectFile = Eq(extension, ".csproj") || Eq(extension, ".fsproj") ||
+                        Eq(extension, ".vbproj") || Eq(extension, ".sln") || Eq(extension, ".slnx") ||
+                        Eq(extension, ".dll");
+                    bool existingRelativeTarget = false;
+                    if (!arg.StartsWith("-", StringComparison.Ordinal))
+                    {
+                        try
+                        {
+                            string candidate = Path.GetFullPath(Path.Combine(working, arg));
+                            existingRelativeTarget = File.Exists(candidate) || Directory.Exists(candidate);
+                        }
+                        catch { return false; }
+                    }
+                    if (projectFile || existingRelativeTarget) target = arg;
+                }
+
+                if (target != null && !IsSafeUserProfilePathArgument(target, working, profileRoot))
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool IsSafeUserProfilePathArgument(string value, string working, string profileRoot)
+        {
+            if (!IsSafeWorkspacePathArgument(value, working, profileRoot)) return false;
+            try
+            {
+                string target = Path.GetFullPath(Path.Combine(working, value.Replace('/', '\\')));
+                return !IsProtectedUserProfilePath(target, profileRoot);
+            }
+            catch { return false; }
+        }
+
+        private static bool IsProtectedUserProfilePath(string path, string profileRoot)
+        {
+            try
+            {
+                string full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!IsWithin(full, profileRoot) || String.Equals(full, profileRoot, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                string relative = full.Substring(profileRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string[] blockedSegments = {
+                    "AppData", ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker",
+                    "Credentials", "Cookies", "Microsoft\\Protect", "Microsoft\\Vault"
+                };
+                string[] parts = relative.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                    StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Any(part => blockedSegments.Any(blocked =>
+                    String.Equals(part, blocked, StringComparison.OrdinalIgnoreCase))))
+                    return true;
+
+                string fileName = Path.GetFileName(full);
+                if (fileName.StartsWith("NTUSER.DAT", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.Equals("UsrClass.dat", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                return false;
+            }
+            catch { return true; }
         }
 
         private static bool IsSafeWorkspacePathArgument(string value, string working, string root)
