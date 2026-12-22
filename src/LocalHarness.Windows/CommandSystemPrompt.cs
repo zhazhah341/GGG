@@ -55,7 +55,13 @@ namespace LocalHarness.Windows
             feedback.AppendLine("审批状态：" + approvalStatus);
             feedback.AppendLine("程序：" + request.Executable);
             feedback.AppendLine("工作目录：" + request.WorkingDirectory);
-            feedback.AppendLine("参数数量：" + request.Arguments.Count);
+            feedback.AppendLine("申请原因：" + request.Reason);
+            feedback.AppendLine("参数：");
+            if (request.Arguments.Count == 0)
+                feedback.AppendLine("(无参数)");
+            else
+                for (int i = 0; i < request.Arguments.Count; i++)
+                    feedback.AppendLine("[" + i + "] " + request.Arguments[i]);
             if (result == null)
             {
                 feedback.AppendLine("执行状态：未执行（用户未批准）。");
