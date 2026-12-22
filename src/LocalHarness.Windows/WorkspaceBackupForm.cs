@@ -91,6 +91,7 @@ namespace LocalHarness.Windows
                 while (pending.Count > 0 && scanned < 10000 && added < 5000)
                 {
                     string directory = pending.Pop();
+                    _policy.RejectReparsePoints(directory);
                     scanned++;
                     foreach (string child in Directory.GetDirectories(directory))
                     {
@@ -188,7 +189,10 @@ namespace LocalHarness.Windows
                         DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + "_" + Guid.NewGuid().ToString("N");
                     string currentBackupRelative = restoreBatch + "/" + entry.OriginalRelativePath;
                     string currentBackup = _policy.Resolve(currentBackupRelative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(currentBackup));
+                    string currentBackupDirectory = Path.GetDirectoryName(currentBackup);
+                    _policy.RejectReparsePoints(currentBackupDirectory);
+                    Directory.CreateDirectory(currentBackupDirectory);
+                    _policy.RejectReparsePoints(currentBackupDirectory);
                     _policy.RejectReparsePoints(currentBackup);
                     File.Copy(target, currentBackup, false);
                     if (!String.Equals(ComputeSha256(target), ComputeSha256(currentBackup), StringComparison.OrdinalIgnoreCase))
