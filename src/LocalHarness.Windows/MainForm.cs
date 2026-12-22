@@ -91,6 +91,8 @@ namespace LocalHarness.Windows
             bar.Controls.Add(_workspaceLabel);
             bar.Controls.Add(MakeButton("检查工作区", CheckWorkspace));
             bar.Controls.Add(MakeButton("打开工作区", OpenWorkspace));
+            bar.Controls.Add(MakeButton("文件管理", OpenWorkspaceExplorer));
+            bar.Controls.Add(MakeButton("Git 状态", OpenGitIntegration));
             _edgeButton = MakeButton("检查 Edge 连接", CheckEdge);
             bar.Controls.Add(_edgeButton);
             bar.Controls.Add(MakeButton("清空日志", ClearLog));
@@ -292,6 +294,48 @@ namespace LocalHarness.Windows
         {
             try { Directory.CreateDirectory(_workspace); Process.Start("explorer.exe", _workspace); Log("已打开工作区目录。"); }
             catch (Exception ex) { Log("打开工作区失败：" + ex.Message); }
+        }
+
+        private void OpenWorkspaceExplorer(object sender, EventArgs e)
+        {
+            if (_taskCts != null)
+            {
+                MessageBox.Show(this, "当前任务执行期间不能打开文件管理器。", "任务正在执行",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            try
+            {
+                using (WorkspaceExplorerForm dialog = new WorkspaceExplorerForm(_workspace))
+                    dialog.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                Log("打开工作区文件管理器失败：" + ex.Message);
+                MessageBox.Show(this, "无法打开文件管理器：\\r\\n" + ex.Message, "操作失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void OpenGitIntegration(object sender, EventArgs e)
+        {
+            if (_taskCts != null)
+            {
+                MessageBox.Show(this, "当前任务执行期间不能打开 Git 管理器。", "任务正在执行",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            try
+            {
+                using (GitIntegrationForm dialog = new GitIntegrationForm(_workspace))
+                    dialog.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                Log("打开 Git 集成窗口失败：" + ex.Message);
+                MessageBox.Show(this, "无法打开 Git 集成窗口：\\r\\n" + ex.Message, "操作失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private async void CheckEdge(object sender, EventArgs e)
