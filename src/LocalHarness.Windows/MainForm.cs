@@ -74,7 +74,7 @@ namespace LocalHarness.Windows
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
             bar.Dock = DockStyle.Top;
-            bar.Height = 48;
+            bar.Height = 82;
             bar.Padding = new Padding(8, 7, 8, 4);
             bar.WrapContents = true;
             _workspaceButton = MakeButton("设置工作区", SetWorkspace);
@@ -312,7 +312,7 @@ namespace LocalHarness.Windows
             catch (Exception ex)
             {
                 Log("打开工作区文件管理器失败：" + ex.Message);
-                MessageBox.Show(this, "无法打开文件管理器：\\r\\n" + ex.Message, "操作失败",
+                MessageBox.Show(this, "无法打开文件管理器：\r\n" + ex.Message, "操作失败",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -333,7 +333,7 @@ namespace LocalHarness.Windows
             catch (Exception ex)
             {
                 Log("打开 Git 集成窗口失败：" + ex.Message);
-                MessageBox.Show(this, "无法打开 Git 集成窗口：\\r\\n" + ex.Message, "操作失败",
+                MessageBox.Show(this, "无法打开 Git 集成窗口：\r\n" + ex.Message, "操作失败",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
