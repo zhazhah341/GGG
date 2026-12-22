@@ -171,55 +171,36 @@ namespace LocalHarness.Browser
             string baseline = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
             string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
             string script =
-                "(async function() {" +
+                "(function() {" +
                 " var text = " + encoded + ";" +
-                " var main = document.querySelector('main') || document.body;" +
-                " if (!main) return 'ERROR: MAIN_NOT_FOUND';" +
-                " var selectors = ['main [contenteditable=\"true\"]','main textarea','main [role=\"textbox\"]','[contenteditable=\"true\"]','textarea'];" +
-                " var editor = null;" +
-                " for (var i=0;i<selectors.length && !editor;i++) {" +
-                "  var nodes=document.querySelectorAll(selectors[i]);" +
-                "  for(var j=nodes.length-1;j>=0;j--) {" +
-                "   var n=nodes[j]; var r=n.getBoundingClientRect(); var st=window.getComputedStyle(n);" +
-                "   if(r.width>0 && r.height>0 && st.visibility!=='hidden' && st.display!=='none' && !n.disabled && n.getAttribute('aria-disabled')!=='true') { editor=n; break; }" +
-                "  }" +
-                " }" +
-                " if(!editor) return 'ERROR: COMPOSER_NOT_FOUND';" +
+                " function visible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var s=window.getComputedStyle(p);if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
+                " function enabled(el){return !el.disabled&&el.getAttribute('aria-disabled')!=='true'&&el.getAttribute('data-disabled')!=='true';}" +
+                " function norm(s){return String(s||'').replace(/\\r\\n?/g,'\\n').trim();}" +
+                " function editorText(el){return el.tagName==='TEXTAREA'||el.tagName==='INPUT'?el.value:(el.innerText||el.textContent||'');}" +
+                " var selectors=['[data-testid=\"prompt-textarea\"]','#prompt-textarea','main [contenteditable=\"true\"]','main textarea','main [role=\"textbox\"]','[contenteditable=\"true\"]','textarea'];" +
+                " var editor=null, editorSelector='';" +
+                " for(var i=0;i<selectors.length&&!editor;i++){var list=document.querySelectorAll(selectors[i]);for(var j=list.length-1;j>=0;j--){var n=list[j];if(visible(n)&&enabled(n)){editor=n;editorSelector=selectors[i];break;}}}" +
+                " if(!editor)return 'ERROR: COMPOSER_NOT_FOUND; selectors='+selectors.join(',')+'; visibleEditable='+Array.prototype.filter.call(document.querySelectorAll('[contenteditable=\"true\"],textarea,[role=\"textbox\"]'),visible).length;" +
                 " editor.focus();" +
-                " if(editor.tagName==='TEXTAREA' || editor.tagName==='INPUT') {" +
-                "  var proto=editor.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;" +
-                "  var desc=Object.getOwnPropertyDescriptor(proto,'value');" +
-                "  if(desc && desc.set) desc.set.call(editor,text); else editor.value=text;" +
+                " if(editor.tagName==='TEXTAREA'||editor.tagName==='INPUT'){" +
+                "  var proto=editor.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;var desc=Object.getOwnPropertyDescriptor(proto,'value');" +
+                "  if(desc&&desc.set)desc.set.call(editor,text);else editor.value=text;" +
                 "  editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));" +
-                " } else {" +
-                "  try { document.execCommand('selectAll',false,null); document.execCommand('insertText',false,text); } catch(e) {}" +
-                "  if((editor.innerText||editor.textContent||'').trim()!==text.trim()) {" +
-                "   editor.replaceChildren(document.createTextNode(text));" +
-                "   editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));" +
-                "  }" +
+                " }else{" +
+                "  var before=editorText(editor);" +
+                "  if(norm(before)!==norm(text)){try{document.execCommand('selectAll',false,null);document.execCommand('insertText',false,text);}catch(e){return 'ERROR: COMPOSER_INSERT_EXCEPTION; '+String(e);}}" +
+                "  editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));" +
                 " }" +
-                " editor.dispatchEvent(new Event('change',{bubbles:true}));" +
-                " await new Promise(function(resolve){setTimeout(resolve,350);});" +
-                " function visible(b){var r=b.getBoundingClientRect(),s=window.getComputedStyle(b);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}" +
-                " function enabled(b){return !b.disabled&&b.getAttribute('aria-disabled')!=='true'&&b.getAttribute('data-disabled')!=='true';}" +
+                " var actual=editorText(editor);" +
+                " if(norm(actual)!==norm(text))return 'ERROR: COMPOSER_TEXT_NOT_CONFIRMED; selector='+editorSelector+'; tag='+editor.tagName+'; testid='+(editor.getAttribute('data-testid')||'')+'; expectedLength='+text.length+'; actualLength='+actual.length+'; actualPreview='+JSON.stringify(actual.slice(0,160));" +
+                " var form=editor.closest('form');var send=null;var candidates=[];" +
+                " var buttonSelector='button,[role=\"button\"],input[type=\"submit\"]';" +
+                " var pool=form?form.querySelectorAll(buttonSelector):document.querySelectorAll(buttonSelector);" +
                 " function label(b){return ((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('data-testid')||'')+' '+(b.innerText||'')).toLowerCase();}" +
-                " var form=editor.closest('form'); var send=null; var candidates=[];" +
-                " if(form) {" +
-                "  var fb=form.querySelectorAll('button, [role=\\\"button\\\"], input[type=\\\"submit\\\"]');" +
-                "  for(var a=fb.length-1;a>=0;a--){var x=fb[a];if(visible(x)){candidates.push(x);if(enabled(x)&&(/send|submit|发送|提交|送出/.test(label(x))||x.type==='submit'||/send-button/.test(label(x)))){send=x;break;}}}" +
-                " }" +
-                " if(!send && form && typeof form.requestSubmit===\'function\'){form.requestSubmit();return \'OK\';}" +
-                " if(!send) {" +
-                "  var all=document.querySelectorAll('main button,main [role=\\\"button\\\"],main input[type=\\\"submit\\\"]');" +
-                "  for(var k=all.length-1;k>=0;k--){var b=all[k];if(visible(b)){candidates.push(b);if(enabled(b)&&(/send|submit|发送|提交|送出/.test(label(b))||b.type==='submit'||/send-button/.test(label(b)))){send=b;break;}}}" +
-                " }" +
-                " if(!send && form){var submits=form.querySelectorAll('button[type=\"submit\"],input[type=\"submit\"]');for(var z=submits.length-1;z>=0;z--){if(visible(submits[z])&&enabled(submits[z])){send=submits[z];break;}}}" +
-                " if(!send) {" +
-                "  var info=[]; for(var q=0;q<Math.min(candidates.length,8);q++){var c=candidates[q];info.push((label(c)||'(无标签)').slice(0,80)+' disabled='+!!c.disabled+' type='+(c.type||''));}" +
-                "  return 'ERROR: SEND_BUTTON_NOT_FOUND; form='+(!!form)+'; editor='+editor.tagName+'; visibleCandidates='+info.join(' || ');" +
-                " }" +
-                " if(!enabled(send)) return 'ERROR: SEND_BUTTON_DISABLED; label='+label(send).slice(0,120);" +
-                " send.click(); return 'OK';" +
+                " for(var k=pool.length-1;k>=0;k--){var b=pool[k];if(!visible(b))continue;candidates.push(b);var l=label(b);if(enabled(b)&&(/send-button|composer-submit-button/.test(l)||/send|submit|发送|提交|送出/.test(l)||b.type==='submit')){send=b;break;}}" +
+                " if(!send){var globalButtons=document.querySelectorAll('button,[role=\"button\"],input[type=\"submit\"]');for(var q=globalButtons.length-1;q>=0;q--){var gb=globalButtons[q];if(visible(gb)&&enabled(gb)&&/send-button|composer-submit-button/.test(label(gb))){send=gb;break;}}}" +
+                " if(!send){var info=[];for(var z=0;z<Math.min(candidates.length,8);z++){var x=candidates[z];info.push((label(x)||'(无标签)').slice(0,80)+' disabled='+!!x.disabled+' testid='+(x.getAttribute('data-testid')||''));}return 'ERROR: SEND_BUTTON_NOT_FOUND; form='+(!!form)+'; editor='+editor.tagName+'; candidates='+info.join(' || ');}" +
+                " send.click();return 'OK';" +
                 "})()";
 
             string sendResult = await EvaluateAsync(script, token).ConfigureAwait(false);
