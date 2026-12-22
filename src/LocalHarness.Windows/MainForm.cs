@@ -408,7 +408,7 @@ namespace LocalHarness.Windows
                 ProcessStartInfo start = new ProcessStartInfo();
                 start.FileName = edgeExecutable;
                 start.UseShellExecute = false;
-                start.Arguments = "--remote-debugging-port=9222 --user-data-dir=" + QuoteProcessArgument(_edgeProfileDirectory) +
+                start.Arguments = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir=" + QuoteProcessArgument(_edgeProfileDirectory) +
                     " --no-first-run --no-default-browser-check https://chatgpt.com/";
                 Process process = Process.Start(start);
                 if (process == null)
