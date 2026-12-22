@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
+using System.Xml;
 using System.Xml.Serialization;
 
 namespace LocalHarness.Windows
@@ -100,6 +101,12 @@ namespace LocalHarness.Windows
             actions.Controls.Add(_save);
             actions.Controls.Add(_delete);
             actions.Controls.Add(add);
+            Button import = new Button { Text = "导入模板", Width = 90, Height = 30 };
+            import.Click += ImportTemplates;
+            Button export = new Button { Text = "导出模板", Width = 90, Height = 30 };
+            export.Click += ExportTemplates;
+            actions.Controls.Add(import);
+            actions.Controls.Add(export);
             root.Controls.Add(actions, 0, 3);
             root.SetColumnSpan(actions, 2);
             Controls.Add(root);
@@ -240,6 +247,129 @@ namespace LocalHarness.Windows
                 return;
             }
             RefreshItems();
+        }
+
+        private void ExportTemplates(object sender, EventArgs e)
+        {
+            if (_templates.Count == 0)
+            {
+                MessageBox.Show(this, "当前没有可导出的模板。", "没有模板",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "导出任务模板";
+                dialog.Filter = "LocalHarness 模板文件 (*.xml)|*.xml|所有文件 (*.*)|*.*";
+                dialog.DefaultExt = "xml";
+                dialog.AddExtension = true;
+                dialog.FileName = "LocalHarness-TaskTemplates.xml";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    XmlSerializer serializer = new XmlSerializer(typeof(List<TaskTemplate>));
+                    using (FileStream stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write, FileShare.None))
+                        serializer.Serialize(stream, _templates);
+                    MessageBox.Show(this, "已导出 " + _templates.Count + " 个任务模板。",
+                        "导出完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "导出任务模板失败：\r\n" + ex.Message,
+                        "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void ImportTemplates(object sender, EventArgs e)
+        {
+            using (OpenFileDialog dialog = new OpenFileDialog())
+            {
+                dialog.Title = "导入任务模板";
+                dialog.Filter = "LocalHarness 模板文件 (*.xml)|*.xml|所有文件 (*.*)|*.*";
+                dialog.CheckFileExists = true;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+                List<TaskTemplate> imported;
+                try
+                {
+                    FileInfo info = new FileInfo(dialog.FileName);
+                    if (info.Length > 5 * 1024 * 1024)
+                        throw new InvalidDataException("模板文件不能超过 5 MB。");
+                    XmlSerializer serializer = new XmlSerializer(typeof(List<TaskTemplate>));
+                    XmlReaderSettings settings = new XmlReaderSettings
+                    {
+                        DtdProcessing = DtdProcessing.Prohibit,
+                        XmlResolver = null,
+                        MaxCharactersInDocument = 5 * 1024 * 1024
+                    };
+                    using (FileStream stream = new FileStream(dialog.FileName, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    using (XmlReader reader = XmlReader.Create(stream, settings))
+                        imported = serializer.Deserialize(reader) as List<TaskTemplate>;
+
+                    if (imported == null || imported.Count == 0)
+                        throw new InvalidDataException("文件中没有任务模板。");
+                    if (imported.Count > 100)
+                        throw new InvalidDataException("单个导入文件最多包含 100 个模板。");
+                    foreach (TaskTemplate item in imported)
+                        if (item == null || String.IsNullOrWhiteSpace(item.Name) ||
+                            String.IsNullOrWhiteSpace(item.Content) || item.Content.Length > 50000)
+                            throw new InvalidDataException("导入文件包含无效模板；现有模板未更改。");
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "无法导入模板，现有模板未更改：\r\n" + ex.Message,
+                        "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                List<TaskTemplate> additions = new List<TaskTemplate>();
+                foreach (TaskTemplate item in imported)
+                {
+                    bool duplicate = false;
+                    foreach (TaskTemplate existing in _templates)
+                        if (String.Equals(existing.Name.Trim(), item.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            duplicate = true;
+                            break;
+                        }
+                    foreach (TaskTemplate pending in additions)
+                        if (String.Equals(pending.Name, item.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            duplicate = true;
+                            break;
+                        }
+                    if (!duplicate) additions.Add(new TaskTemplate { Name = item.Name.Trim(), Content = item.Content });
+                }
+
+                if (additions.Count == 0)
+                {
+                    MessageBox.Show(this, "文件中的模板名称均已存在，没有新增模板。", "无需导入",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (_templates.Count + additions.Count > 100)
+                {
+                    MessageBox.Show(this, "导入后将超过 100 个模板上限。现有模板未更改。", "数量超限",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (MessageBox.Show(this, "文件包含 " + imported.Count + " 个模板，可新增 " +
+                    additions.Count + " 个；同名模板将跳过。是否导入？",
+                    "确认导入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+
+                _templates.AddRange(additions);
+                if (!PersistTemplates())
+                {
+                    _templates.RemoveRange(_templates.Count - additions.Count, additions.Count);
+                    RefreshItems();
+                    return;
+                }
+                RefreshItems();
+                if (_items.Items.Count > 0) _items.SelectedIndex = _items.Items.Count - 1;
+                MessageBox.Show(this, "成功导入 " + additions.Count + " 个模板。",
+                    "导入完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
 
         private bool PersistTemplates()
