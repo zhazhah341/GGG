@@ -54,7 +54,7 @@ namespace LocalHarness.Windows
             text.AppendLine("程序：");
             text.AppendLine(request.Executable);
             text.AppendLine();
-            text.AppendLine("参数（逐项传递，不经过 cmd.exe）：");
+            text.AppendLine("参数（逐项传递；执行器不会自动拼接 shell 命令）：");
             for (int i = 0; i < request.Arguments.Count; i++)
                 text.AppendLine("[" + i + "] " + request.Arguments[i]);
             text.AppendLine();
@@ -62,6 +62,14 @@ namespace LocalHarness.Windows
             text.AppendLine(request.WorkingDirectory);
             text.AppendLine();
             text.AppendLine("执行身份：当前 Windows 用户（不自动提权）");
+            string executableName = System.IO.Path.GetFileName(request.Executable).ToLowerInvariant();
+            if (executableName == "cmd.exe" || executableName == "powershell.exe" ||
+                executableName == "pwsh.exe" || executableName == "bash.exe" ||
+                executableName == "wscript.exe" || executableName == "cscript.exe")
+            {
+                text.AppendLine();
+                text.AppendLine("高风险提示：此请求启动命令解释器/脚本宿主，请逐项检查参数和脚本路径。");
+            }
             details.Text = text.ToString();
             layout.Controls.Add(details, 0, 2);
 
