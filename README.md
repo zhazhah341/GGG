@@ -28,7 +28,7 @@ The Windows application project is `src/LocalHarness.Windows/LocalHarness.Window
 - Inspect Git repository status, changed-file diffs, recent commits, and branches using the system-installed `git.exe`; V1.2 Git integration is read-only.
 - Create workspace folders; rename files/folders; move multiple files with a destination preview and best-effort rollback. Copy multiple selected files with a destination preview, no-overwrite preflight, temporary-file staging, and explicit partial-completion reporting.
 - Delete selected files to the Windows Recycle Bin only after a batch preview and explicit confirmation; folders are excluded from batch deletion.
-- Search by filename or text with an optional extension filter; text previews detect BOM-based encodings and apply lightweight syntax coloring for common source formats.
+- Search by filename or text with an optional extension filter; content matches show the first matching line and a shortened context excerpt, and selecting a result jumps the read-only preview to that line. Text previews detect BOM-based encodings and apply lightweight syntax coloring for common source formats.
 - Browse `.localharness-backups` snapshots and restore approved text-file backups after confirmation; an existing target is backed up before restoration.
 - Show line numbers in both side-by-side Diff panes.
 
