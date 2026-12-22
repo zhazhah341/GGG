@@ -189,59 +189,6 @@ namespace LocalHarness.Windows
         {
             try
             {
-                IList<CommandRequest> commandRequests = new CommandRequestParser().Parse(reply);
-                if (commandRequests.Count > 0)
-                {
-                    Log("ChatGPT 申请执行本机命令：" + commandRequests.Count + " 条。");
-                    foreach (CommandRequest request in commandRequests)
-                    {
-                        cts.Token.ThrowIfCancellationRequested();
-                        using (CommandApprovalForm approval = new CommandApprovalForm(request))
-                        {
-                            if (approval.ShowDialog(this) != DialogResult.OK)
-                            {
-                                Log("用户拒绝命令申请：" + request.Id + " | " + request.Executable);
-                                continue;
-                            }
-                        }
-
-                        Log("用户批准命令：" + request.Id + " | " + request.Executable);
-                        CommandExecutionResult commandResult = await new CommandExecutor().ExecuteAsync(
-                            request, cts.Token,
-                            delegate(CommandOutputLine line)
-                            {
-                                Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
-                            });
-
-                        Log("命令执行结束：" + request.Id +
-                            "，退出代码=" + commandResult.ExitCode +
-                            "，耗时=" + commandResult.Duration.TotalSeconds.ToString("0.0") + " 秒" +
-                            "，超时=" + commandResult.TimedOut +
-                            "，取消=" + commandResult.WasCancelled);
-                        if (commandResult.WasCancelled)
-                        {
-                            _status.Text = "状态：命令已取消";
-                            return;
-                        }
-                        if (commandResult.TimedOut)
-                        {
-                            MessageBox.Show(this, "命令执行超时，进程已尝试终止。\r\n命令：" +
-                                request.Executable + "\r\n退出代码：" + commandResult.ExitCode,
-                                "命令超时", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        }
-                        else if (commandResult.ExitCode != 0)
-                        {
-                            MessageBox.Show(this, "命令执行失败。详细 stdout / stderr 已记录在日志窗口。\r\n退出代码：" +
-                                commandResult.ExitCode, "命令执行失败",
-                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        }
-                        else
-                        {
-                            Log("命令执行成功：" + request.Id);
-                        }
-                    }
-                }
-
                 WorkspacePathPolicy policy = new WorkspacePathPolicy(_workspace);
                 Log("路径策略检查通过：" + policy.Resolve("sample.txt"));
                 _status.Text = "状态：工作区检查通过";
@@ -904,6 +851,59 @@ namespace LocalHarness.Windows
                 string conversationSummary = await page.ReadPageSummaryAsync(cts.Token);
                 if (_closing || IsDisposed || !Object.ReferenceEquals(page, _page)) return;
                 LogPageSummary(conversationSummary);
+
+                IList<CommandRequest> commandRequests = new CommandRequestParser().Parse(reply);
+                if (commandRequests.Count > 0)
+                {
+                    Log("ChatGPT 申请执行本机命令：" + commandRequests.Count + " 条。");
+                    foreach (CommandRequest request in commandRequests)
+                    {
+                        cts.Token.ThrowIfCancellationRequested();
+                        using (CommandApprovalForm approval = new CommandApprovalForm(request))
+                        {
+                            if (approval.ShowDialog(this) != DialogResult.OK)
+                            {
+                                Log("用户拒绝命令申请：" + request.Id + " | " + request.Executable);
+                                continue;
+                            }
+                        }
+
+                        Log("用户批准命令：" + request.Id + " | " + request.Executable);
+                        CommandExecutionResult commandResult = await new CommandExecutor().ExecuteAsync(
+                            request, cts.Token,
+                            delegate(CommandOutputLine line)
+                            {
+                                Log((line.IsStandardError ? "[命令 stderr] " : "[命令 stdout] ") + line.Text);
+                            });
+
+                        Log("命令执行结束：" + request.Id +
+                            "，退出代码=" + commandResult.ExitCode +
+                            "，耗时=" + commandResult.Duration.TotalSeconds.ToString("0.0") + " 秒" +
+                            "，超时=" + commandResult.TimedOut +
+                            "，取消=" + commandResult.WasCancelled);
+                        if (commandResult.WasCancelled)
+                        {
+                            _status.Text = "状态：命令已取消";
+                            return;
+                        }
+                        if (commandResult.TimedOut)
+                        {
+                            MessageBox.Show(this, "命令执行超时，进程已尝试终止。\r\n命令：" +
+                                request.Executable + "\r\n退出代码：" + commandResult.ExitCode,
+                                "命令超时", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                        else if (commandResult.ExitCode != 0)
+                        {
+                            MessageBox.Show(this, "命令执行失败。详细 stdout / stderr 已记录在日志窗口。\r\n退出代码：" +
+                                commandResult.ExitCode, "命令执行失败",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                        else
+                        {
+                            Log("命令执行成功：" + request.Id);
+                        }
+                    }
+                }
 
                 WorkspacePathPolicy policy = new WorkspacePathPolicy(_workspace);
                 IList<FileChangeInstruction> changes =
