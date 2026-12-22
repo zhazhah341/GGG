@@ -174,8 +174,8 @@ namespace LocalHarness.Windows
             try
             {
                 string directory = Path.GetDirectoryName(target);
-                Directory.CreateDirectory(directory);
                 _policy.RejectReparsePoints(directory);
+                Directory.CreateDirectory(directory);
 
                 if (File.Exists(target))
                 {
