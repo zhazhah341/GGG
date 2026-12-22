@@ -59,6 +59,7 @@
     <Compile Include="WorkspaceBackupForm.cs" />
     <Compile Include="GitIntegrationForm.cs" />
     <Compile Include="CommandApprovalForm.cs" />
+    <Compile Include="CommandHistoryForm.cs" />
     <Compile Include="CommandSystemPrompt.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
