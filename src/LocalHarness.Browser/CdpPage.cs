@@ -298,7 +298,7 @@ namespace LocalHarness.Browser
                 "  if(/^h[1-6]$/.test(tag))return '\\n\\n'+'#'.repeat(Number(tag.substring(1)))+' '+inner.trim()+'\\n\\n';" +
                 "  if(tag==='strong'||tag==='b')return '**'+inner+'**';" +
                 "  if(tag==='em'||tag==='i')return '*'+inner+'*';" +
-                "  if(tag==='code')return String.fromCharCode(96)+inner.replace(/\\n/g,' ')+String.fromCharCode(96);" +
+                "  if(tag==='code')return String.fromCharCode(96)+inner+String.fromCharCode(96);" +
                 "  if(tag==='p'||tag==='div')return inner.trim()?'\\n\\n'+inner.trim()+'\\n\\n':inner;" +
                 "  if(tag==='li')return '\\n- '+inner.trim();" +
                 "  if(tag==='ul'||tag==='ol')return '\\n'+inner+'\\n';" +
