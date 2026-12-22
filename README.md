@@ -25,6 +25,7 @@ The Windows application project is `src/LocalHarness.Windows/LocalHarness.Window
 - Parse `LOCALHARNESS_FILE` blocks from a response and preview current/proposed file contents.
 - Apply `create` and `replace` operations only after explicit confirmation. Existing files are backed up under `.localharness-backups`; a failed batch attempts rollback.
 - Browse workspace folders, preview approved text-file types, and search file names or text contents with bounded traversal.
+- Add session-only quick-access favorites for workspace directories, with duplicate prevention and safe handling of stale entries.
 - Inspect Git repository status, changed-file diffs, recent commits, and branches using the system-installed `git.exe`; V1.2 Git integration is read-only.
 - Create workspace folders; rename files/folders; move multiple files with a destination preview and best-effort rollback. Copy multiple selected files with a destination preview, no-overwrite preflight, temporary-file staging, and explicit partial-completion reporting.
 - Delete selected files to the Windows Recycle Bin only after a batch preview and explicit confirmation; folders are excluded from batch deletion.
