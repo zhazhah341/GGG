@@ -68,6 +68,12 @@ The dedicated profile keeps this automation session separate from the user's nor
 - Changing the directory does not move or delete existing log files. **清空日志** clears only the on-screen log view; it does not delete the disk log.
 - If disk logging fails, the app keeps displaying messages in the on-screen log and reports the write failure there.
 
+## Task templates
+
+- Open **任务模板** from the main toolbar to save, edit, delete, and reuse task text.
+- Templates are stored as XML in `%LOCALAPPDATA%\\LocalHarness\\task-templates.xml`; up to 100 templates are supported, with each task limited to 50,000 characters.
+- Loading a template only fills the task input box. It does not send the task, run a command, or bypass command approval.
+
 ## Command history
 
 - Open **命令历史** from the main toolbar to review command requests handled during the current application session.
