@@ -171,7 +171,7 @@ namespace LocalHarness.Browser
             string baseline = await ReadLatestAssistantReplyAsync(token).ConfigureAwait(false);
             string encoded = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(message);
             string script =
-                "(function() {" +
+                "(async function() {" +
                 " var text = " + encoded + ";" +
                 " function visible(el){for(var p=el;p&&p!==document.documentElement;p=p.parentElement){var s=window.getComputedStyle(p);if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||p.getAttribute('aria-hidden')==='true')return false;}var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}" +
                 " function enabled(el){return !el.disabled&&el.getAttribute('aria-disabled')!=='true'&&el.getAttribute('data-disabled')!=='true';}" +
@@ -194,6 +194,7 @@ namespace LocalHarness.Browser
                 " var actual=editorText(editor);" +
                 " var normalizedActual=norm(actual),normalizedExpected=norm(text),diffAt=0;while(diffAt<normalizedActual.length&&diffAt<normalizedExpected.length&&normalizedActual.charAt(diffAt)===normalizedExpected.charAt(diffAt))diffAt++;" +
                 " if(normalizedActual!==normalizedExpected)return 'ERROR: COMPOSER_TEXT_NOT_CONFIRMED; selector='+editorSelector+'; tag='+editor.tagName+'; testid='+(editor.getAttribute('data-testid')||'')+'; expectedLength='+text.length+'; actualLength='+actual.length+'; normalizedExpectedLength='+normalizedExpected.length+'; normalizedActualLength='+normalizedActual.length+'; firstMismatch='+diffAt+'; expectedAround='+JSON.stringify(normalizedExpected.slice(Math.max(0,diffAt-30),diffAt+60))+'; actualAround='+JSON.stringify(normalizedActual.slice(Math.max(0,diffAt-30),diffAt+60))+'; actualTail='+JSON.stringify(actual.slice(-100));" +
+                " await new Promise(function(resolve){setTimeout(resolve,800);});" +
                 " var form=editor.closest('form');var send=null;var candidates=[];" +
                 " var buttonSelector='button,[role=\"button\"],input[type=\"submit\"]';" +
                 " var pool=form?form.querySelectorAll(buttonSelector):document.querySelectorAll(buttonSelector);" +
