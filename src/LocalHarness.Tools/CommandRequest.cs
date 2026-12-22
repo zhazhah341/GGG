@@ -42,7 +42,7 @@ namespace LocalHarness.Tools
     public sealed class CommandRequestParser
     {
         private static readonly Regex Blocks = new Regex(
-            @"<<<LOCALHARNESS_COMMAND\\s*\\r?\\n(?<body>.*?)\\r?\\n<<<END_LOCALHARNESS_COMMAND>>>",
+            @"<<<LOCALHARNESS_COMMAND\s*\r?\n(?<body>.*?)\r?\n<<<END_LOCALHARNESS_COMMAND>>>",
             RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
 
         public IList<CommandRequest> Parse(string assistantReply)
@@ -55,7 +55,7 @@ namespace LocalHarness.Tools
                 string body = match.Groups["body"].Value;
                 CommandRequest request = new CommandRequest();
                 string currentSection = String.Empty;
-                foreach (string rawLine in body.Replace("\\r\\n", "\\n").Replace("\\r", "\\n").Split('\\n'))
+                foreach (string rawLine in body.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n'))
                 {
                     string line = rawLine.TrimEnd();
                     if (String.IsNullOrWhiteSpace(line)) continue;
@@ -105,7 +105,7 @@ namespace LocalHarness.Tools
             if (String.IsNullOrWhiteSpace(request.Id) || request.Id.Length > 80)
                 throw new FormatException("COMMAND_ID_REQUIRED");
             if (String.IsNullOrWhiteSpace(request.Executable) || request.Executable.Length > 260 ||
-                request.Executable.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0)
+                request.Executable.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
                 throw new FormatException("COMMAND_EXECUTABLE_INVALID");
             if (String.IsNullOrWhiteSpace(request.WorkingDirectory) || request.WorkingDirectory.Length > 1024)
                 throw new FormatException("COMMAND_WORKING_DIRECTORY_REQUIRED");
@@ -116,7 +116,7 @@ namespace LocalHarness.Tools
             foreach (string argument in request.Arguments)
             {
                 if (argument == null || argument.Length > 8192 ||
-                    argument.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0)
+                    argument.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
                     throw new FormatException("COMMAND_ARGUMENT_INVALID");
             }
             if (String.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 1000)
