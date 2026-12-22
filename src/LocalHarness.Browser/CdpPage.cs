@@ -199,11 +199,12 @@ namespace LocalHarness.Browser
                 " function label(b){return ((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.getAttribute('data-testid')||'')+' '+(b.innerText||'')).toLowerCase();}" +
                 " var form=editor.closest('form'); var send=null; var candidates=[];" +
                 " if(form) {" +
-                "  var fb=form.querySelectorAll('button[type=\"submit\"],[data-testid*=\"send\"],button[aria-label],button[title]');" +
+                "  var fb=form.querySelectorAll('button, [role=\\\"button\\\"], input[type=\\\"submit\\\"]');" +
                 "  for(var a=fb.length-1;a>=0;a--){var x=fb[a];if(visible(x)){candidates.push(x);if(enabled(x)&&(/send|submit|发送|提交|送出/.test(label(x))||x.type==='submit'||/send-button/.test(label(x)))){send=x;break;}}}" +
                 " }" +
+                " if(!send && form && typeof form.requestSubmit===\'function\'){form.requestSubmit();return \'OK\';}" +
                 " if(!send) {" +
-                "  var all=document.querySelectorAll('main button[type=\"submit\"],main [data-testid*=\"send\"],main button[aria-label],main button[title]');" +
+                "  var all=document.querySelectorAll('main button,main [role=\\\"button\\\"],main input[type=\\\"submit\\\"]');" +
                 "  for(var k=all.length-1;k>=0;k--){var b=all[k];if(visible(b)){candidates.push(b);if(enabled(b)&&(/send|submit|发送|提交|送出/.test(label(b))||b.type==='submit'||/send-button/.test(label(b)))){send=b;break;}}}" +
                 " }" +
                 " if(!send && form){var submits=form.querySelectorAll('button[type=\"submit\"],input[type=\"submit\"]');for(var z=submits.length-1;z>=0;z--){if(visible(submits[z])&&enabled(submits[z])){send=submits[z];break;}}}" +
