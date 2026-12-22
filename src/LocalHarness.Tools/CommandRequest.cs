@@ -42,7 +42,7 @@ namespace LocalHarness.Tools
     public sealed class CommandRequestParser
     {
         private static readonly Regex Blocks = new Regex(
-            @"<<<LOCALHARNESS_COMMAND\b(?<body>[\s\S]*?)<<<END_LOCALHARNESS_COMMAND>>>",
+            @"<<<LOCALHARNESS_COMMAND\b(?<body>[\s\S]*?)<<<END_LOCALHARNESS_COMMAND>{2,3}",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly Regex Fields = new Regex(
