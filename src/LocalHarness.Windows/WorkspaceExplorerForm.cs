@@ -30,6 +30,8 @@ namespace LocalHarness.Windows
         private const int MaxPreviewBytes = 1024 * 1024;
         private const int MaxSearchResults = 500;
         private const int MaxSearchDirectories = 10000;
+        private const int MaxSearchFiles = 5000;
+        private const long MaxSearchContentBytes = 32L * 1024L * 1024L;
 
         public WorkspaceExplorerForm(string workspaceRoot)
         {
@@ -196,12 +198,15 @@ namespace LocalHarness.Windows
             Stack<string> pending = new Stack<string>();
             pending.Push(_root);
             int visited = 0;
+            int inspectedFiles = 0;
+            long contentBytes = 0;
             bool capped = false;
             _items.BeginUpdate();
             try
             {
                 _items.Items.Clear();
-                while (pending.Count > 0 && found.Count < MaxSearchResults && visited < MaxSearchDirectories)
+                while (pending.Count > 0 && found.Count < MaxSearchResults && visited < MaxSearchDirectories &&
+                    inspectedFiles < MaxSearchFiles && contentBytes < MaxSearchContentBytes)
                 {
                     string directory = pending.Pop();
                     visited++;
@@ -216,11 +221,14 @@ namespace LocalHarness.Windows
 
                         foreach (string file in Directory.GetFiles(directory))
                         {
+                            inspectedFiles++;
                             FileInfo info = new FileInfo(file);
                             if (IsExcluded(info.Name) || IsReparsePoint(file)) continue;
                             bool match = info.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
-                            if (!match && IsTextFile(info.Extension) && info.Length <= 512 * 1024)
+                            if (!match && IsTextFile(info.Extension) && info.Length <= 512 * 1024 &&
+                                contentBytes + info.Length <= MaxSearchContentBytes)
                             {
+                                contentBytes += info.Length;
                                 try
                                 {
                                     using (StreamReader reader = new StreamReader(file, Encoding.UTF8, true))
@@ -243,14 +251,15 @@ namespace LocalHarness.Windows
                     catch (UnauthorizedAccessException) { }
                     catch (IOException) { }
                 }
-                capped = pending.Count > 0 || visited >= MaxSearchDirectories || found.Count >= MaxSearchResults;
+                capped = pending.Count > 0 || visited >= MaxSearchDirectories || found.Count >= MaxSearchResults ||
+                    inspectedFiles >= MaxSearchFiles || contentBytes >= MaxSearchContentBytes;
                 foreach (Entry entry in found) AddEntry(entry);
             }
             finally { _items.EndUpdate(); }
             _currentRelative = String.Empty;
             _location.Text = "搜索：" + query;
             _preview.Text = "搜索结果 " + found.Count + " 项。选择文件查看预览。";
-            _status.Text = "已检查 " + visited + " 个目录；结果 " + found.Count +
+            _status.Text = "已检查 " + visited + " 个目录、" + inspectedFiles + " 个文件；结果 " + found.Count +
                 (capped ? "（达到安全搜索上限，结果可能不完整）" : "（搜索完成）");
         }
 
