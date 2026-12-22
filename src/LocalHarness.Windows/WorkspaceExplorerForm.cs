@@ -55,7 +55,6 @@ namespace LocalHarness.Windows
             refresh.Click += delegate { ShowDirectory(_currentRelative); };
             _location = new TextBox { ReadOnly = true, Width = 340, Height = 26 };
             _search = new TextBox { Width = 210, Height = 26 };
-            _search.PlaceholderText = "搜索文件名或文本内容";
             Button search = new Button { Text = "搜索工作区", Width = 100, Height = 28 };
             search.Click += delegate { SearchWorkspace(); };
             Button clear = new Button { Text = "清除搜索", Width = 82, Height = 28 };
@@ -134,6 +133,8 @@ namespace LocalHarness.Windows
             try
             {
                 string full = String.IsNullOrEmpty(relative) ? _root : _policy.Resolve(relative);
+                if (!String.Equals(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                _root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                 _policy.RejectReparsePoints(full);
                 if (!Directory.Exists(full)) throw new DirectoryNotFoundException(full);
                 _currentRelative = relative ?? String.Empty;
