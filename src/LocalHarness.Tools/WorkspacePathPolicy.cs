@@ -15,6 +15,7 @@ namespace LocalHarness.Tools
             _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             _prefix = _root + Path.DirectorySeparatorChar;
             if (!Directory.Exists(_root)) Directory.CreateDirectory(_root);
+            RejectReparsePoints(_root);
         }
 
         public string Resolve(string relativePath)
@@ -31,9 +32,16 @@ namespace LocalHarness.Tools
             string[] parts = p.Split('\\');
             foreach (string part in parts) ValidateSegment(part);
             string full = Path.GetFullPath(Path.Combine(_root, p.Replace('\\', Path.DirectorySeparatorChar)));
-            if (!full.StartsWith(_prefix, StringComparison.OrdinalIgnoreCase))
+            if (!IsWithinWorkspace(full))
                 throw new InvalidOperationException("PATH_OUTSIDE_WORKSPACE");
             return full;
+        }
+
+        private bool IsWithinWorkspace(string fullPath)
+        {
+            string full = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return String.Equals(full, _root, StringComparison.OrdinalIgnoreCase) ||
+                full.StartsWith(_prefix, StringComparison.OrdinalIgnoreCase);
         }
 
         private static void ValidateSegment(string part)
@@ -52,17 +60,33 @@ namespace LocalHarness.Tools
 
         public void RejectReparsePoints(string fullPath)
         {
-            if (!fullPath.StartsWith(_prefix, StringComparison.OrdinalIgnoreCase))
+            if (String.IsNullOrWhiteSpace(fullPath))
+                throw new InvalidOperationException("PATH_INVALID");
+            string full = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!IsWithinWorkspace(full))
                 throw new InvalidOperationException("PATH_OUTSIDE_WORKSPACE");
-            string relative = fullPath.Substring(_prefix.Length);
+
+            CheckReparsePoint(_root);
+            if (String.Equals(full, _root, StringComparison.OrdinalIgnoreCase)) return;
+
+            string relative = full.Substring(_prefix.Length);
             string current = _root;
-            foreach (string part in relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+            foreach (string part in relative.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
             {
                 current = Path.Combine(current, part);
-                if (!File.Exists(current) && !Directory.Exists(current)) continue;
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                CheckReparsePoint(current);
+            }
+        }
+
+        private static void CheckReparsePoint(string path)
+        {
+            try
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidOperationException("PATH_REPARSE_POINT");
             }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
         }
     }
 }
