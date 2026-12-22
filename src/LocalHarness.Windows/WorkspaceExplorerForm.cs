@@ -237,17 +237,40 @@ namespace LocalHarness.Windows
                 {
                     for (int i = 0; i < sources.Count; i++)
                     {
+                        _policy.RejectReparsePoints(sources[i]);
+                        _policy.RejectReparsePoints(targets[i]);
+                        if (!File.Exists(sources[i]))
+                            throw new FileNotFoundException("源文件在移动前已不存在：" + sources[i]);
+                        if (File.Exists(targets[i]) || Directory.Exists(targets[i]))
+                            throw new IOException("目标在移动过程中已被创建：" + targets[i]);
                         File.Move(sources[i], targets[i]);
                         moved++;
                     }
                 }
-                catch
+                catch (Exception moveError)
                 {
+                    List<string> rollbackFailures = new List<string>();
                     for (int i = moved - 1; i >= 0; i--)
                     {
-                        try { if (File.Exists(targets[i]) && !File.Exists(sources[i])) File.Move(targets[i], sources[i]); } catch { }
+                        try
+                        {
+                            _policy.RejectReparsePoints(targets[i]);
+                            _policy.RejectReparsePoints(sources[i]);
+                            if (File.Exists(targets[i]) && !File.Exists(sources[i]))
+                                File.Move(targets[i], sources[i]);
+                            else if (File.Exists(targets[i]) || File.Exists(sources[i]))
+                                throw new IOException("源/目标状态不符合安全回滚条件。");
+                        }
+                        catch (Exception rollbackError)
+                        {
+                            rollbackFailures.Add(Path.GetFileName(sources[i]) + "：" + rollbackError.Message);
+                        }
                     }
-                    throw;
+                    if (rollbackFailures.Count > 0)
+                        throw new IOException("批量移动失败：" + moveError.Message +
+                            "。以下文件未能自动回滚，请检查源目录和目标目录：" +
+                            String.Join("；", rollbackFailures.ToArray()), moveError);
+                    throw new IOException("批量移动失败；已成功回滚此前移动的 " + moved + " 个文件。", moveError);
                 }
                 ShowDirectory(_currentRelative);
                 _status.Text = "已移动 " + moved + " 个文件。";
