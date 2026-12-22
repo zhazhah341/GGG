@@ -40,7 +40,7 @@ namespace LocalHarness.Windows
 
             Label intro = new Label
             {
-                Text = "仅对内置白名单中可识别的命令自动审批。未命中规则、脚本宿主及工作区外命令始终逐条确认。",
+                Text = "仅对受信任安装目录中的 Git/dotnet 绝对路径、匹配参数和真实工作区目录自动审批。未命中规则、脚本宿主及工作区外命令始终逐条确认。",
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft
             };
