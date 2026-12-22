@@ -70,8 +70,9 @@ The dedicated profile keeps this automation session separate from the user's nor
 
 ## Task templates
 
-- Open **任务模板** from the main toolbar to save, edit, delete, and reuse task text.
+- Open **任务模板** from the main toolbar to save, edit, delete, import, export, and reuse task text.
 - Templates are stored as XML in `%LOCALAPPDATA%\\LocalHarness\\task-templates.xml`; up to 100 templates are supported, with each task limited to 50,000 characters.
+- Export writes the current template collection to an XML file. Import validates the file before changing the collection, rejects files over 5 MB, skips case-insensitive duplicate names, and requires confirmation before merging new templates.
 - Loading a template only fills the task input box. It does not send the task, run a command, or bypass command approval.
 
 ## Command history
