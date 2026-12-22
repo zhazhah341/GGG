@@ -385,7 +385,7 @@ namespace LocalHarness.Windows
                 {
                     try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
                     Log("保存 Edge 用户目录失败：" + ex.Message);
-                    MessageBox.Show(this, "无法保存浏览器目录：\\r\\n" + ex.Message, "设置失败",
+                    MessageBox.Show(this, "无法保存浏览器目录：\r\n" + ex.Message, "设置失败",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
@@ -398,7 +398,7 @@ namespace LocalHarness.Windows
             {
                 if (!File.Exists(edgeExecutable))
                 {
-                    MessageBox.Show(this, "找不到 Microsoft Edge：\\r\\n" + edgeExecutable, "浏览器不存在",
+                    MessageBox.Show(this, "找不到 Microsoft Edge：\r\n" + edgeExecutable, "浏览器不存在",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     Log("启动 Edge 失败：找不到浏览器程序 " + edgeExecutable);
                     return;
@@ -423,7 +423,7 @@ namespace LocalHarness.Windows
             catch (Exception ex)
             {
                 Log("启动 Edge 失败：" + ex.Message);
-                MessageBox.Show(this, "启动 Edge 失败：\\r\\n" + ex.Message, "启动失败",
+                MessageBox.Show(this, "启动 Edge 失败：\r\n" + ex.Message, "启动失败",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
